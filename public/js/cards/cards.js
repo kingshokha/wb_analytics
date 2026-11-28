@@ -31,6 +31,8 @@ const cardsView = {
   errors: null,
   errorsKey: '',
   trashStocks: null,
+  trashStocksKey: '',
+  trashLoading: '',
   search: '',
   // Фильтры — наборы выбранных значений (общий компонент js/common/multi-filter.js): предметы и бренды — названия,
   // цвета (none — без цвета), ярлыки — id, что проверить, документы, склейка (glued / single). Пустой набор — все.
@@ -186,7 +188,11 @@ async function loadCards(force = false, silent = false) {
       cardsView.trash = null;
       cardsView.errors = null;
     }
-    if (!data.loading) loadCardErrors(false);
+    // Числа на вкладках «Черновики» и «Корзина» — сразу, не дожидаясь, пока вкладку откроют.
+    if (!data.loading) {
+      loadCardErrors(false);
+      loadCardTrash(false, true);
+    }
     // Карточки по фильтру грузятся отдельно и быстро — пока они идут, спрашиваем чаще.
     // Пока с WB грузятся оценки склеек — тоже переспрашиваем, раз в 10 с.
     if (data.refreshing || data.feedbacks?.loading)
@@ -356,28 +362,41 @@ function cardsFilterQuery() {
   if (v.pageImts) query.imts = v.pageImts;
   return query;
 }
-async function loadCardTrash(force = false) {
-  if (!force && cardsView.trashKey === state.cabinet && cardsView.trash) return renderCards();
+// Корзина грузится и в фоне при открытии раздела (quiet) — чтобы на вкладке сразу было число карточек.
+async function loadCardTrash(force = false, quiet = false) {
+  if (!force && cardsView.trashKey === state.cabinet && cardsView.trash) return quiet ? undefined : renderCards();
+  if (quiet && cardsView.trashLoading === state.cabinet) return;
   const cabinet = state.cabinet;
   cardsView.trashKey = cabinet;
+  cardsView.trashLoading = cabinet;
   cardsView.trash = null;
-  cardsView.trashStocks = null;
+  cardsView.trashStocksKey = '';
+  if (!quiet) renderCards();
+  let trash;
+  try {
+    trash = await api(`/api/cards/trash?cabinet=${encodeURIComponent(cabinet)}`);
+  } catch (e) {
+    trash = { error: e.message, cards: [] };
+  }
+  if (cardsView.trashKey !== cabinet) return;
+  cardsView.trash = trash;
+  cardsView.trashLoading = '';
   renderCards();
-  // Остатки карточек из корзины — из отчётов остатков WB (FBS и FBW по артикулу, как колонка «Остаток» в «Ценах»):
-  // пока остаток есть, товар продаётся и из корзины.
+}
+// Остатки карточек из корзины — из отчётов остатков WB (FBS и FBW по артикулу, как колонка «Остаток» в «Ценах»): пока
+// остаток есть, товар продаётся и из корзины. Запрашиваются, только когда открыта вкладка «Корзина».
+function loadCardTrashStocks() {
+  const cabinet = state.cabinet;
+  if (cardsView.trashStocksKey === cabinet) return;
+  cardsView.trashStocksKey = cabinet;
+  cardsView.trashStocks = null;
   api(`/api/prices/stocks?cabinet=${encodeURIComponent(cabinet)}`)
     .catch(error => ({ failed: error.message, byNmId: {} }))
     .then(data => {
-      if (cardsView.trashKey !== cabinet) return;
+      if (cardsView.trashStocksKey !== cabinet) return;
       cardsView.trashStocks = data;
       if (cardsView.tab === 'trash') renderCards();
     });
-  try {
-    cardsView.trash = await api(`/api/cards/trash?cabinet=${encodeURIComponent(cabinet)}`);
-  } catch (e) {
-    cardsView.trash = { error: e.message, cards: [] };
-  }
-  renderCards();
 }
 async function loadCardErrors(force = false) {
   if (!force && cardsView.errorsKey === state.cabinet && cardsView.errors) return;
@@ -622,8 +641,9 @@ function renderCards() {
   $('#cardsTabCount').textContent = data ? fmtNum(cards.length) : '';
   $('#trashTabCount').textContent = v.trash?.cards ? fmtNum(v.trash.cards.length) : '';
   const errorCount = v.errors?.items?.length || 0;
-  $('#errorsTabCount').textContent = errorCount ? fmtNum(errorCount) : '';
-  $('#errorsTabCount').classList.toggle('alert', errorCount > 0);
+  // Число и при нуле — как только список загружен (до загрузки — пусто).
+  $('#errorsTabCount').textContent = v.errors?.items ? fmtNum(errorCount) : '';
+  $('#errorsTabCount').classList.toggle('tab-count-alert', errorCount > 0);
   $('#cardsFilters').classList.toggle('hidden', v.tab !== 'cards');
   // Корзина и ошибки — в своей таблице (#cardsAlt): у основной таблицы запомненные ширины столбцов по ключам.
   $('#cardsMain').classList.toggle('hidden', v.tab !== 'cards');
@@ -633,7 +653,7 @@ function renderCards() {
   if (v.tab === 'errors') return renderCardErrors();
   $('#emptyCardsTitle').textContent = 'Карточек не найдено';
   renderCardFilters(cards, data);
-  $('#cardsTitle').textContent = 'Карточки товаров';
+  $('#cardsTitle').textContent = 'Все товары';
   if (!data) {
     $('#cardsCount').textContent = v.error ? `Не удалось загрузить: ${v.error}` : 'Загрузка карточек…';
     $('#cardsBody').innerHTML = '';
@@ -769,6 +789,7 @@ function renderCards() {
 function renderCardTrash() {
   const trash = cardsView.trash;
   $('#cardsTitle').textContent = 'Корзина';
+  loadCardTrashStocks();
   $('#cardsPagination').classList.add('hidden');
   if (!trash) {
     $('#cardsCount').textContent = 'Загрузка корзины…';
@@ -812,7 +833,7 @@ function renderCardTrash() {
 // Ошибки сохранения: WB проверяет изменения после ответа «успешно» — отклонённые попадают сюда.
 function renderCardErrors() {
   const errors = cardsView.errors;
-  $('#cardsTitle').textContent = 'Ошибки сохранения';
+  $('#cardsTitle').textContent = 'Черновики — ошибки сохранения';
   $('#cardsPagination').classList.add('hidden');
   if (!errors) {
     $('#cardsCount').textContent = 'Загрузка…';
@@ -841,6 +862,7 @@ function renderCardErrors() {
 document.addEventListener('click', event => {
   if (
     !event.target.closest('#page-cards') &&
+    !event.target.closest('#cardsTabs') &&
     !event.target.closest('.card-tags-modal') &&
     !event.target.closest('.card-recover-confirm') &&
     !event.target.closest('.card-glue-batch') &&

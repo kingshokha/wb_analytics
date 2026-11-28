@@ -175,10 +175,6 @@
   border-color: var(--purple);
   color: var(--purple);
 }
-.funnel-tab b.alert {
-  background: #fdecec;
-  color: #b84949;
-}
 .card-tag-list {
   display: grid;
   gap: 8px;

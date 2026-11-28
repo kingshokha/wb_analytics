@@ -1,12 +1,47 @@
 /* «Карточки товаров» (public/js/cards/cards.js): таблица карточек, корзина, ошибки, ярлыки */
-/* Шапка и вкладки ближе к таблице. На телефоне отступы общие. */
+/* Шапка ближе к таблице. На телефоне отступы общие. */
 @media (min-width: 681px) {
   main:has(#page-cards.active) header {
     margin-bottom: 5px;
   }
-  #page-cards > .funnel-tabs {
-    margin-top: 5px;
-  }
+}
+/* Вкладки раздела в шапке — на месте заголовка страницы (index.html, #cardsTabs). */
+.header-tabs {
+  flex-wrap: wrap;
+  margin: 0;
+}
+/* Вкладки в шапке — по размеру как кнопки справа («Обновить», сообщения, уведомления: 43 px, скругление 11 px),
+   иначе строка шапки выглядит неровной. Число на вкладке — «таблетка»; у черновиков, когда они есть, — красная. */
+.header-tabs .funnel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 43px;
+  padding: 0 16px;
+  border-radius: 11px;
+}
+.header-tabs .funnel-tab b:not(:empty) {
+  min-width: 22px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1efff;
+  color: var(--purple);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+.header-tabs .funnel-tab.active b:not(:empty) {
+  background: #ffffff33;
+  color: #fff;
+}
+.header-tabs .funnel-tab b.tab-count-alert {
+  background: #fdecec;
+  color: #b84949;
+}
+.header-tabs .funnel-tab.active b.tab-count-alert {
+  background: #fff;
+  color: #b84949;
 }
 .cards-table {
   min-width: 1200px;

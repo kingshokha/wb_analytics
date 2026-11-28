@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="/css/common/notifications.css" />
     <link rel="stylesheet" href="/css/ads/ad-deltas.css" />
     <link rel="stylesheet" href="/css/prices/price-product.css" />
+    <link rel="stylesheet" href="/css/prices/price-promos.css" />
     <link rel="stylesheet" href="/css/ratings/ratings.css" />
     <link rel="stylesheet" href="/css/orders/orders-hourly.css" />
     <link rel="stylesheet" href="/css/common/sheet-windows.css" />
@@ -36,6 +37,7 @@
     <link rel="stylesheet" href="/css/messages/messages.css" />
     <link rel="stylesheet" href="/css/common/tables.css" />
     <link rel="stylesheet" href="/css/common/multi-filter.css" />
+    <link rel="stylesheet" href="/css/common/info-tip.css" />
     <link rel="stylesheet" href="/css/sima/sima-land.css" />
     <link rel="stylesheet" href="/css/prices/price-metric.css" />
   </head>
@@ -68,6 +70,18 @@
         <header>
           <div>
             <h1 id="pageTitle">Общая сводка</h1>
+            <!-- «Карточки товаров»: вместо заголовка — вкладки раздела (app.js переключает при смене раздела) -->
+            <div class="funnel-tabs header-tabs hidden" id="cardsTabs" role="tablist">
+              <button type="button" class="funnel-tab active" data-cards-tab="cards">Все товары <b id="cardsTabCount"></b></button
+              ><button
+                type="button"
+                class="funnel-tab"
+                data-cards-tab="errors"
+                title="Карточки, которые WB не сохранил: ошибки сохранения. Карточка в WB осталась прежней"
+              >
+                Черновики <b id="errorsTabCount"></b></button
+              ><button type="button" class="funnel-tab" data-cards-tab="trash">Корзина <b id="trashTabCount"></b></button>
+            </div>
           </div>
           <div class="header-actions">
             <div class="date" data-date-range>
@@ -508,12 +522,15 @@
               <div>
                 <h2>Цены и скидки товаров</h2>
                 <p id="priceCount">Загрузка цен…</p>
+                <p class="price-promos-bar" id="pricePromosBar"></p>
               </div>
               <div class="filters stock-filters">
                 <label class="search">⌕ <input id="priceSearch" placeholder="Товар, артикул или nmId" /></label>
                 <details id="priceCategoryFilter"></details>
                 <details id="priceBrandFilter"></details>
                 <details id="priceDiscountFilter"></details>
+                <details id="pricePromoFilter"></details>
+                <details id="priceStockFilter"></details>
                 <button class="secondary preset-button" id="pricePresetsButton" type="button">⚡ Шаблоны цен</button>
               </div>
             </div>
@@ -530,6 +547,12 @@
                     <th data-price-sort="price">Цена ↕</th>
                     <th data-price-sort="discount">Скидка ↕</th>
                     <th data-price-sort="discountedPrice">Цена со скидкой ↕</th>
+                    <th
+                      data-price-sort="promoPlan"
+                      title="Цена со скидкой, при которой товар участвует в акциях WB (в том числе автоакциях), — из кабинета WB через расширение. Наведите на плашку — список акций"
+                    >
+                      Цена для акций ↕
+                    </th>
                     <th data-price-sort="clubDiscount">WB Клуб ↕</th>
                     <th
                       data-price-sort="stock"
@@ -710,7 +733,15 @@
             <div class="panel">
               <div class="panel-head">
                 <div>
-                  <h2 title="Просел рейтинг, много 1–2★, хуже конкурентов или скрыт из каталога">Требуют внимания ⓘ</h2>
+                  <h2>
+                    Требуют внимания<span
+                      class="info-tip"
+                      tabindex="0"
+                      role="button"
+                      aria-label="Подсказка: просел рейтинг, много 1–2★, хуже конкурентов или скрыт из каталога"
+                      data-tip="Просел рейтинг, много 1–2★, хуже конкурентов или скрыт из каталога"
+                    ></span>
+                  </h2>
                 </div>
               </div>
               <div class="rating-attention" id="ratingAttention"></div>
@@ -801,7 +832,15 @@
           <div class="panel ad-products-panel">
             <div class="panel-head">
               <div>
-                <h2 title="До 100 товаров, отсортированных по затратам">Товары в рекламе ⓘ</h2>
+                <h2>
+                  Товары в рекламе<span
+                    class="info-tip"
+                    tabindex="0"
+                    role="button"
+                    aria-label="Подсказка: до 100 товаров, отсортированных по затратам"
+                    data-tip="До 100 товаров, отсортированных по затратам"
+                  ></span>
+                </h2>
               </div>
             </div>
             <div class="table-wrap">
@@ -877,15 +916,10 @@
         </section>
 
         <section class="page" id="page-cards">
-          <div class="funnel-tabs" role="tablist">
-            <button type="button" class="funnel-tab active" data-cards-tab="cards">Карточки <b id="cardsTabCount"></b></button
-            ><button type="button" class="funnel-tab" data-cards-tab="trash">Корзина <b id="trashTabCount"></b></button
-            ><button type="button" class="funnel-tab" data-cards-tab="errors">Ошибки сохранения <b id="errorsTabCount"></b></button>
-          </div>
           <div class="panel stock-panel">
             <div class="panel-head">
               <div>
-                <h2 id="cardsTitle">Карточки товаров</h2>
+                <h2 id="cardsTitle">Все товары</h2>
                 <p id="cardsCount">Загрузка карточек…</p>
               </div>
               <div class="filters stock-filters" id="cardsFilters">
@@ -1159,6 +1193,7 @@
     <script src="/js/common/date-range.js"></script>
     <script src="/js/common/table-ui.js"></script>
     <script src="/js/common/multi-filter.js"></script>
+    <script src="/js/common/info-tip.js"></script>
     <script src="/js/common/column-widths.js"></script>
     <script src="/js/common/notifications.js"></script>
     <script src="/js/common/sheet-sync.js"></script>
@@ -1168,6 +1203,8 @@
     <script src="/js/ratings/ratings.js"></script>
     <script src="/js/returns/returns.js"></script>
     <script src="/js/prices/price-product.js"></script>
+    <script src="/js/prices/promo-parse.js"></script>
+    <script src="/js/prices/price-promos.js"></script>
     <script src="/js/prices/price-metric.js"></script>
     <script src="/js/stocks/stock-history.js"></script>
     <script src="/js/todo/todo.js"></script>

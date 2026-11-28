@@ -149,6 +149,9 @@ function bind() {
           messages: 'Сообщения покупателей'
         }[b.dataset.page];
         document.title = `${$('#pageTitle').textContent} — WB Pulse`;
+        // «Карточки товаров»: вместо заголовка — вкладки раздела «Все товары · Черновики · Корзина».
+        $('#pageTitle').classList.toggle('hidden', b.dataset.page === 'cards');
+        $('#cardsTabs').classList.toggle('hidden', b.dataset.page !== 'cards');
         const noPeriod = ['stocks', 'fbw-stocks', 'fbs-orders', 'prices', 'todo', 'cards', 'messages', 'sima', 'sima-profit'].includes(
           b.dataset.page
         );

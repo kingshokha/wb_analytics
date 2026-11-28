@@ -13,7 +13,7 @@ async function loadPrices(force = false) {
       if (first) {
         state.priceSelected = new Set();
         if (!sameCabinet) {
-          state.priceFilters = { categories: new Set(), brands: new Set(), discounts: new Set() };
+          state.priceFilters = { categories: new Set(), brands: new Set(), discounts: new Set(), promos: new Set(), stock: new Set() };
           resetPricePage();
         }
         loadPriceStocks(force);
@@ -22,6 +22,9 @@ async function loadPrices(force = false) {
       // подставляются сразу, иначе после первой части в колонке «Остаток» оставался бы прочерк.
       if (state.priceStocks && state.priceStocksKey === state.cabinet) mergePriceStocks();
       state.demo = data.demo;
+      // Цены для акций (price-promos.js): с каждой частью — заново по новым строкам; при открытии — выгрузка расширением.
+      mergePricePromos();
+      if (first) loadPricePromos(false);
       renderPrices();
       setNotices('prices', 'load', data.warnings);
     });
@@ -46,12 +49,30 @@ const priceCategoryFilter = priceFilter('#priceCategoryFilter', 'Категор�
     { value: 'discounted', label: 'Со скидкой' },
     { value: 'none', label: 'Без скидки' },
     { value: 'club', label: 'Скидка WB Клуба' }
-  ]);
+  ]),
+  pricePromoFilter = priceFilter('#pricePromoFilter', 'Акции', 'promos'),
+  priceStockFilter = priceFilter('#priceStockFilter', 'Наличие', 'stock');
+// «Акции» — по выгрузке расширения (price-promos.js): участвует хотя бы в одной, не участвует ни в одной, акций нет.
+// Пока акции не выгружались, статус неизвестен — ни под один пункт товар не подходит. «Наличие» — по остатку
+// FBS + FBW; пока остатки не загрузились, тоже неизвестно.
+const pricePromoKey = row => (!promosView.fetchedAt ? '' : !row.promo ? 'none' : row.promo.inCount ? 'in' : 'out');
+const priceStockKey = row => (row.stock == null ? '' : row.stock > 0 ? 'positive' : 'zero');
 function priceFilterOptions() {
-  const data = state.prices || {};
+  const data = state.prices || {},
+    rows = data.rows || [];
   priceCategoryFilter.setItems(data.categories || []);
   priceBrandFilter.setItems(data.brands || []);
   priceDiscountFilter.refresh();
+  const count = (key, value) => fmtNum(rows.filter(row => key(row) === value).length);
+  pricePromoFilter.setItems([
+    { value: 'out', label: 'Не участвуют в акциях', count: count(pricePromoKey, 'out') },
+    { value: 'in', label: 'Участвуют в акциях', count: count(pricePromoKey, 'in') },
+    { value: 'none', label: 'Нет акций', count: count(pricePromoKey, 'none') }
+  ]);
+  priceStockFilter.setItems([
+    { value: 'positive', label: 'В наличии', count: count(priceStockKey, 'positive') },
+    { value: 'zero', label: 'Нет в наличии', count: count(priceStockKey, 'zero') }
+  ]);
 }
 function priceRows() {
   const term = $('#priceSearch').value.toLowerCase(),
@@ -65,6 +86,8 @@ function priceRows() {
           (f.discounts.has('discounted') && row.discount > 0) ||
           (f.discounts.has('none') && row.discount === 0) ||
           (f.discounts.has('club') && row.clubDiscount > 0)) &&
+        (!f.promos.size || f.promos.has(pricePromoKey(row))) &&
+        (!f.stock.size || f.stock.has(priceStockKey(row))) &&
         (!term || [row.name, row.vendorCode, row.nmId, row.category, row.brand].join(' ').toLowerCase().includes(term))
     )
     .sort((a, b) => {
@@ -72,7 +95,7 @@ function priceRows() {
         av = a[key] ?? '',
         bv = b[key] ?? '';
       // Пустые значения (например, нет даты создания — карточки нет в списке) — в конце при любом направлении.
-      if (key === 'createdAt' && (av === '' || bv === '')) return (av === '') - (bv === '');
+      if ((key === 'createdAt' || key === 'promoPlan') && (av === '' || bv === '')) return (av === '') - (bv === '');
       const result =
         typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv), 'ru', { numeric: true });
       return state.priceSort.dir === 'asc' ? result : -result;
@@ -102,6 +125,7 @@ function renderPricePagination(pageCount, total) {
 function renderPrices() {
   const data = state.prices || {};
   priceFilterOptions();
+  renderPricePromosBar();
   const rows = priceRows(),
     pageCount = Math.ceil(rows.length / state.pricePageSize);
   state.pricePage = Math.min(Math.max(1, state.pricePage), Math.max(1, pageCount));
@@ -113,7 +137,7 @@ function renderPrices() {
   $('#pricesBody').innerHTML = pageRows
     .map(
       row =>
-        `<tr><td class="check-col"><input type="checkbox" data-price-row="${row.nmId}" ${state.priceSelected.has(String(row.nmId)) ? 'checked' : ''}></td><td class="price-product-cell" data-price-open="${row.nmId}" title="История цены и изменение">${row.photo ? `<img class="stock-product-photo" src="${escapeHtml(row.photo)}" alt="" loading="lazy">` : ''}<span><strong>${escapeHtml(row.name)}</strong><small>${row.editableSizePrice ? `Цены размеров · ${row.sizes}` : 'Единая цена'}</small></span></td><td><strong>${escapeHtml(row.vendorCode || '—')}</strong></td><td><strong>${row.nmId}</strong></td><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.brand)}</td><td><strong>${fmtRub(row.price)}</strong></td><td><strong>${fmtPercent(row.discount)}</strong></td><td><strong>${fmtRub(row.discountedPrice)}</strong></td><td>${fmtPercent(row.clubDiscount)}</td><td>${priceStockCell(row)}</td><td>${priceCreatedCell(row)}</td></tr>`
+        `<tr><td class="check-col"><input type="checkbox" data-price-row="${row.nmId}" ${state.priceSelected.has(String(row.nmId)) ? 'checked' : ''}></td><td class="price-product-cell" data-price-open="${row.nmId}" title="История цены и изменение">${row.photo ? `<img class="stock-product-photo" src="${escapeHtml(row.photo)}" alt="" loading="lazy">` : ''}<span><strong>${escapeHtml(row.name)}</strong><small>${row.editableSizePrice ? `Цены размеров · ${row.sizes}` : 'Единая цена'}</small></span></td><td><strong>${escapeHtml(row.vendorCode || '—')}</strong></td><td><strong>${row.nmId}</strong></td><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.brand)}</td><td><strong>${fmtRub(row.price)}</strong></td><td><strong>${fmtPercent(row.discount)}</strong></td><td><strong>${fmtRub(row.discountedPrice)}</strong></td><td>${pricePromoCell(row)}</td><td>${fmtPercent(row.clubDiscount)}</td><td>${priceStockCell(row)}</td><td>${priceCreatedCell(row)}</td></tr>`
     )
     .join('');
   renderPricePagination(pageCount, rows.length);

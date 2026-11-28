@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "WB Pulse: цены для акций",
+  "version": "1.0.0",
+  "description": "Забирает из кабинета продавца WB цены, нужные для участия в акциях (в том числе автоакциях), и передаёт их на сайт WB Pulse. Только чтение.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": [
+    "https://seller.wildberries.ru/*",
+    "https://discounts-prices.wildberries.ru/*",
+    "http://127.0.0.1:4173/*",
+    "http://localhost:4173/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://seller.wildberries.ru/discount-and-prices/*"],
+      "js": ["promo-core.js", "page-hook.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://seller.wildberries.ru/discount-and-prices/*"],
+      "js": ["page-relay.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["http://127.0.0.1:4173/*", "http://localhost:4173/*"],
+      "js": ["site-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

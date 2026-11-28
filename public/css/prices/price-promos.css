@@ -1,0 +1,181 @@
+/* «Цены и скидки»: столбец «Цена для акций», окно акций товара, строка состояния выгрузки (js/prices/price-promos.js) */
+.price-promos-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.price-promos-bar .link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--purple);
+  font: 700 11px Manrope;
+  cursor: pointer;
+}
+.price-promos-bar .link-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.promos-warn {
+  color: #b84949;
+  font-weight: 700;
+}
+.promos-warn .link-button {
+  text-decoration: underline;
+}
+.promos-busy {
+  color: var(--purple);
+}
+/* Таблицы сайта — с фиксированной раскладкой (столбцы поровну), поэтому ширина столбца задаётся его заголовком. */
+#page-prices th[data-price-sort='promoPlan'] {
+  width: 200px;
+}
+.promo-cell {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+}
+.promo-cell strong {
+  white-space: nowrap;
+}
+.promo-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.promo-auto {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid #f0703f;
+  border-radius: 4px;
+  color: #f0703f;
+  font-size: 11px;
+  font-weight: 800;
+}
+.promo-badge {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  font: 700 11px Manrope;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.promo-badge.in {
+  background: #e3f6ea;
+  color: #2f8a5b;
+}
+.promo-badge.out {
+  background: #eef0f3;
+  color: #6b7280;
+}
+.promo-badge:hover,
+.promo-badge.active {
+  box-shadow: 0 0 0 2px #b9a8f5;
+}
+/* Строка товара, чьи акции сейчас в окне */
+#pricesBody tr.promo-active td {
+  background: #f4f1ff;
+}
+.promo-popover {
+  position: fixed;
+  z-index: 150;
+  width: min(400px, calc(100vw - 16px));
+  max-height: min(760px, calc(100vh - 16px));
+  overflow: auto;
+  /* Докрутили список до конца — страница не прокручивается (иначе окно закрылось бы). */
+  overscroll-behavior: contain;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 44px #17211d2e;
+  font-size: 12px;
+}
+.promo-popover-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.promo-popover-head span {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.promo-popover-head > div {
+  display: grid;
+  min-width: 0;
+}
+.promo-popover-head small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.promo-item {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  background: #f7f8f7;
+}
+.promo-item + .promo-item {
+  margin-top: 6px;
+}
+.promo-item.in {
+  background: #eefaf2;
+}
+.promo-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.promo-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff1ea;
+  color: #d15a2a;
+  font-size: 10px;
+  font-weight: 800;
+}
+.promo-item small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.promo-ok {
+  color: #2f8a5b;
+  font-weight: 700;
+}
+.promo-need {
+  color: #b84949;
+  font-weight: 700;
+}
+.promo-apply {
+  justify-self: start;
+  height: 28px;
+  margin-top: 3px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--purple);
+  color: #fff;
+  font: 700 11px Manrope;
+  cursor: pointer;
+}
+.promo-apply-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f4f2ff;
+  color: var(--ink);
+}
+.promos-steps {
+  padding-left: 20px;
+  line-height: 1.7;
+}

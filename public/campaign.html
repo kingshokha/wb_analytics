@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="/css/common/pager.css" />
     <link rel="stylesheet" href="/css/common/tables.css" />
     <link rel="stylesheet" href="/css/common/multi-filter.css" />
+    <link rel="stylesheet" href="/css/common/info-tip.css" />
     <link rel="stylesheet" href="/css/common/scroll-index.css" />
   </head>
   <body>
@@ -145,10 +146,14 @@
         </section>
         <section class="panel minis-panel">
           <div class="panel-head">
-            <h2
-              title="У каждого графика своя шкала. Сверху — итог за период и среднее в день; у долей и средних — значение за период. Пунктир — ваши заметки по кампании."
-            >
-              Показатели по дням ⓘ
+            <h2>
+              Показатели по дням<span
+                class="info-tip"
+                tabindex="0"
+                role="button"
+                aria-label="Подсказка: у каждого графика своя шкала"
+                data-tip="У каждого графика своя шкала. Сверху — итог за период и среднее в день; у долей и средних — значение за период. Пунктир — ваши заметки по кампании."
+              ></span>
             </h2>
           </div>
           <div class="minis-body" id="campaignMinis"></div>
@@ -393,6 +398,7 @@
     <script src="/js/common/sheet-sync.js"></script>
     <script src="/js/common/column-widths.js"></script>
     <script src="/js/common/multi-filter.js"></script>
+    <script src="/js/common/info-tip.js"></script>
     <script src="/js/campaign/campaign-core.js"></script>
     <script src="/js/campaign/campaign-summary.js"></script>
     <script src="/js/campaign/campaign-chart.js"></script>

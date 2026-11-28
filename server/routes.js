@@ -31,6 +31,7 @@ const {
 } = require('./stocks/presets');
 const { loadPriceGoods, priceStocks, prices, updatePrices } = require('./prices/prices');
 const { minPriceFile } = require('./prices/min-price-file');
+const { readPromos, savePromos } = require('./prices/promos');
 const { dashboard, hourlyOrders } = require('./orders/orders');
 const {
   assembleOrders,
@@ -481,6 +482,16 @@ async function handleApi(req, res, url) {
     const body = await readJson(req);
     if (!body.confirm) throw apiError(400, 'Подтвердите изменение цен и скидок');
     return send(res, 200, await updatePrices(body));
+  }
+  // Цены для акций WB (выгрузка расширения extension/): последняя по кабинету сайта. Сохраняет только сама страница
+  // сайта: обычная чужая страница могла бы отправить сюда запрос без проверки CORS и подложить чужие цифры.
+  if (req.method === 'GET' && url.pathname === '/api/promos') {
+    return send(res, 200, readPromos(url.searchParams.get('cabinet') || ''));
+  }
+  if (req.method === 'POST' && url.pathname === '/api/promos') {
+    const origin = String(req.headers.origin || '');
+    if (origin !== `http://${req.headers.host}`) throw apiError(403, 'Запрос не со страницы сайта');
+    return send(res, 200, savePromos(await readJson(req, 40_000_000)));
   }
   if (req.method === 'POST' && url.pathname === '/api/prices/min-price-file') {
     const file = await minPriceFile(await readJson(req, 10_000_000));

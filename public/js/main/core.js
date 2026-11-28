@@ -49,7 +49,7 @@ const state = {
   pricePage: 1,
   pricePageSize: pageSizeFor('prices'),
   priceSelected: new Set(),
-  priceFilters: { categories: new Set(), brands: new Set(), discounts: new Set() },
+  priceFilters: { categories: new Set(), brands: new Set(), discounts: new Set(), promos: new Set(), stock: new Set() },
   priceSort: { key: 'name', dir: 'desc' },
   fbsOrders: null,
   fbsOrdersKey: '',

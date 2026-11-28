@@ -11,6 +11,8 @@ data/campaign-notes.json
 data/todos.json
 data/product-notes.json
 data/Sheet/
+# Цены для акций WB — выгрузки расширения extension/ по кабинетам
+data/Promos/
 # Привязка к своему проекту Apps Script (clasp) — у каждого своя
 google-sheets/.clasp.json
 google-sheets/sima-land/.clasp.json

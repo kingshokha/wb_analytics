@@ -1,0 +1,46 @@
+/* Значок подсказки «i» (js/common/info-tip.js): SVG-маска — чёткий при любом масштабе, цвет — от текста. */
+.info-tip {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  background: #8e9d96;
+  cursor: help;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='none' stroke='black' stroke-width='1.6'/%3E%3Ccircle cx='8' cy='4.9' r='1.05'/%3E%3Crect x='7.15' y='6.9' width='1.7' height='5' rx='.85'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='none' stroke='black' stroke-width='1.6'/%3E%3Ccircle cx='8' cy='4.9' r='1.05'/%3E%3Crect x='7.15' y='6.9' width='1.7' height='5' rx='.85'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.info-tip:hover,
+.info-tip:focus-visible {
+  background: #7651e5;
+}
+.info-tip:focus-visible {
+  outline: 2px solid #7651e5;
+  outline-offset: 2px;
+}
+/* В подписи поля (заголовок поля — flex с разнесением краёв) значок стоит сразу за текстом. */
+.field > span .info-tip,
+label > span > .info-tip {
+  margin-right: auto;
+}
+.info-tip-bubble {
+  position: fixed;
+  z-index: 200;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #17211d;
+  color: #fff;
+  font:
+    500 12px/1.45 Manrope,
+    sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: pre-line;
+  box-shadow: 0 10px 30px #17211d33;
+  pointer-events: none;
+}
