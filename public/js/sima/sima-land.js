@@ -1,5 +1,5 @@
 // --- «Цены Сималенда»: история оптовых цен артикулов Сималенда из отдельной Google Таблицы ---
-// Данные — /api/sima/history?days= (модуль server/sima/sima-land.js): сервер раз в час загружает цены с Сималенда в таблицу
+// Данные — /api/sima/history?days= (модуль server/sima/sima-land.js): сервер загружает цены с Сималенда в таблицу (при запуске сайта и по кнопке)
 // google-sheets/sima-land, она записывает изменения цены и цены по акции «Опт», а ещё добавленные и убранные артикулы
 // и товары, которых нет на Сималенде. Сначала копия с компьютера (data/Sima), потом дозагрузка из таблицы (SheetSync).
 // «Загрузить цены сейчас» — POST /api/sima/refresh, не дожидаясь часа. История не зависит от кабинета WB; от него —
@@ -139,7 +139,7 @@ function simaStatusText(data) {
   if (refresh.running || simaView.refreshing) parts.push('Загружаем цены с Сималенда…');
   if (data.updatedAt)
     parts.push(`Цены загружены ${changeTime(data.updatedAt)}${data.articles ? ` · артикулов ${fmtNum(data.articles)}` : ''}`);
-  else parts.push('Цены ещё не загружались: компьютер с сайтом загружает их раз в час, или нажмите «Загрузить цены сейчас».');
+  else parts.push('Цены ещё не загружались: сайт загружает их при запуске, или нажмите «Загрузить цены сейчас».');
   if (refresh.ok === false && refresh.error) parts.push(`Последняя загрузка цен (${changeTime(refresh.at)}) не удалась: ${refresh.error}`);
   return parts.join(' · ');
 }
@@ -274,7 +274,7 @@ function renderSimaHistory() {
     .join('');
   $('#emptySimaText').textContent = all.length
     ? 'Измените поиск или вид изменения.'
-    : 'Таблица проверяет цены раз в час — за этот период изменений нет. Выберите период длиннее.';
+    : 'За этот период изменений нет. Цены загружаются при запуске сайта и кнопкой «Загрузить цены сейчас»; выберите период длиннее.';
   $('#emptySima').classList.toggle('hidden', rows.length > 0);
   renderPager($('#simaPagination'), {
     page: v.page,
