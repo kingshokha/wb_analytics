@@ -27,13 +27,12 @@ const { archivedPresetsFromError, mergeMinusList, minusPlan, summarizeKeywords }
 const {
   adCampaignMayHaveStats,
   campaignActivePeriod,
-  campaignZones,
   depositCampaignBudget,
-  mergeCampaignZones,
   setCampaignPlacements,
   setCampaignStatus,
   wbErrorText
 } = require('./server/ads/campaign');
+const { campaignZones, zoneDaysFromRows } = require('./server/ads/zones');
 const {
   funnelDaysToFetch,
   funnelOrdersByNmId,
@@ -118,7 +117,7 @@ module.exports = {
   loadProductCards,
   readBackFbsStocks,
   depositCampaignBudget,
-  mergeCampaignZones,
+  zoneDaysFromRows,
   campaignZones,
   setCampaignStatus,
   setCampaignPlacements,

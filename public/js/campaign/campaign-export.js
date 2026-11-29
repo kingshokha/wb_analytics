@@ -232,7 +232,6 @@ async function exportHistoryRun(from, to, silent) {
   renderCampaignHeader(result);
   state.period = result.activePeriod || result.period;
   loadZones();
-  if (!silent) fetchZonesFromExtension(true);
   if (silent) {
     if (!keywords.loading) loadKeywords(state.period, true, true);
   } else {

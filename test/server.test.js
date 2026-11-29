@@ -6,7 +6,7 @@ const {
   loadProductCards,
   readBackFbsStocks,
   depositCampaignBudget,
-  mergeCampaignZones,
+  zoneDaysFromRows,
   campaignZones,
   setCampaignStatus,
   setCampaignPlacements,
@@ -92,42 +92,74 @@ test('текст ошибки WB у запуска, паузы и мест по�
   assert.equal(wbErrorText({}), '');
 });
 
-test('зоны показов от расширения: присланные дни заменяются, остальные остаются, каталог без fullstat не теряется', () => {
-  const m = (views, spend) => ({ views, clicks: 1, atbs: 0, orders: 0, shks: 0, sum_price: 0, spend });
-  const first = mergeCampaignZones(
-    null,
-    {
-      from: '2026-11-01',
-      to: '2026-11-02',
-      byNm: {
-        all: { 11: { '2026-11-01': m(100, 10), '2026-11-02': m(50, 5) }, '': { '2026-11-01': m(1, 1) } },
-        searchCatalog: { 11: { '2026-11-01': m(40, 4) } },
-        shelves: { 11: { '2026-11-01': m(60, 6) } }
-      },
-      catalogDaily: { '2026-11-01': m(5, 1) },
-      catalogNm: { 11: { metrics: m(5, 1), name: 'Товар' } }
-    },
-    't1'
+test('зоны показов из WB API v4: типы конверсии складываются, позиция взвешивается по показам, пустые дни остаются', async () => {
+  const row = (nmId, date, placement, conversionType, extra) => ({
+    advertId: 1,
+    nmId,
+    date,
+    placement,
+    conversionType,
+    currency: 'RUB',
+    views: 0,
+    clicks: 0,
+    ctr: 0,
+    cpc: 0,
+    sum: 0,
+    atbs: 0,
+    orders: 0,
+    cr: 0,
+    shks: 0,
+    sumPrice: 0,
+    canceled: 0,
+    ...extra
+  });
+  const days = zoneDaysFromRows(
+    [
+      row(11, '2026-11-01', 'search', 'direct', {
+        views: 100,
+        clicks: 4,
+        sum: 40.5,
+        atbs: 2,
+        orders: 1,
+        shks: 1,
+        sumPrice: 990,
+        avgPos: 3.5
+      }),
+      row(11, '2026-11-01', 'search', 'multicard', { atbs: 1, orders: 1, shks: 2, sumPrice: 500, canceled: 1 }),
+      row(11, '2026-11-01', 'recommendation', 'direct', { views: 300, clicks: 2, sum: 60 }),
+      row(22, '2026-11-01', 'search', 'associated', { orders: 1, shks: 1, sumPrice: 300 }),
+      row(33, '2026-11-01', 'search', 'direct', {}),
+      row(11, '2026-10-31', 'search', 'direct', { views: 5 })
+    ],
+    ['2026-11-01', '2026-11-02']
   );
-  assert.deepEqual(Object.keys(first.days), ['2026-11-01', '2026-11-02']);
-  assert.deepEqual(Object.keys(first.days['2026-11-01'].all), ['11']);
-  assert.equal(first.days['2026-11-01'].catalog.views, 5);
-  assert.deepEqual(first.days['2026-11-02'].catalog, {});
-  assert.equal(first.catalogByNm['2026-11-01_2026-11-02'].items[11].views, 5);
-  assert.equal(first.names[11], 'Товар');
-  // Второй раз — только 02.11 и без fullstat: 01.11 не тронут, у 02.11 цифры новые, каталог прежний.
-  const second = mergeCampaignZones(
-    first,
-    { from: '2026-11-02', to: '2026-11-02', byNm: { all: { 11: { '2026-11-02': m(70, 7) } } }, catalogDaily: null },
-    't2'
-  );
-  assert.equal(second.days['2026-11-01'].all[11].views, 100);
-  assert.equal(second.days['2026-11-01'].receivedAt, 't1');
-  assert.equal(second.days['2026-11-02'].all[11].views, 70);
-  assert.deepEqual(second.days['2026-11-02'].catalog, {});
-  assert.ok(second.catalogByNm['2026-11-01_2026-11-02']);
-  assert.throws(() => mergeCampaignZones(null, { from: '2026-11-02', to: '2026-11-01' }), /Неверный период/);
-  const demo = campaignZones('demo', '1', '2026-11-01', '2026-11-03');
+  assert.deepEqual(Object.keys(days), ['2026-11-01', '2026-11-02']);
+  assert.deepEqual(days['2026-11-01'].search[11], {
+    views: 100,
+    clicks: 4,
+    atbs: 3,
+    orders: 2,
+    shks: 3,
+    sum_price: 1490,
+    spend: 40.5,
+    canceled: 1,
+    pos_sum: 350,
+    pos_views: 100,
+    d_atbs: 2,
+    d_orders: 1,
+    d_sum_price: 990,
+    m_atbs: 1,
+    m_orders: 1,
+    m_sum_price: 500,
+    m_canceled: 1
+  });
+  assert.deepEqual(days['2026-11-01'].recommendation[11], { views: 300, clicks: 2, spend: 60 });
+  // associated — только в общих полях: «другие товары» = всё − d_ − m_.
+  assert.deepEqual(days['2026-11-01'].search[22], { orders: 1, shks: 1, sum_price: 300 });
+  assert.equal(days['2026-11-01'].search[33], undefined);
+  assert.deepEqual(days['2026-11-02'], { search: {}, recommendation: {} });
+  await assert.rejects(() => campaignZones('demo', '1', '2026-11-02', '2026-11-01'), /Неверный период/);
+  const demo = await campaignZones('demo', '1', '2026-11-01', '2026-11-03');
   assert.equal(Object.keys(demo.days).length, 3);
 });
 

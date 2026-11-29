@@ -1869,19 +1869,12 @@ tbody tr.total-row:hover td {
   border-radius: 9px;
 }
 .zones-table {
-  min-width: 1320px;
+  min-width: 1780px;
 }
-.zones-ext {
-  font-weight: 700;
-}
-.zones-ext.busy {
-  color: #5b36c8;
-}
-.zones-ext.ok {
-  color: #1f7a52;
-}
-.zones-ext.error {
-  color: #c0392b;
+/* Ячейки с разбивкой по типу конверсии (сам товар / другие варианты / другие товары) — в подсказке при наведении. */
+.zones-table td.zones-conv,
+.metric.metric-conv {
+  cursor: help;
 }
 .zones-col-date {
   width: 160px;

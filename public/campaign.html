@@ -90,10 +90,15 @@
                 type="button"
                 data-summary-zone="search"
                 aria-pressed="false"
-                title="Поиск вместе с каталогом — по данным расширения"
+                title="Поиск вместе с каталогом — статистика WB по зонам показов"
               >
                 Поиск</button
-              ><button type="button" data-summary-zone="shelves" aria-pressed="false" title="Рекомендации (полки) — по данным расширения">
+              ><button
+                type="button"
+                data-summary-zone="recommendation"
+                aria-pressed="false"
+                title="Рекомендации (полки) — статистика WB по зонам показов"
+              >
                 Рекомендации
               </button>
             </div>
@@ -180,22 +185,15 @@
             <h2>Статистика по дням и зонам показов</h2>
             <div class="keywords-controls">
               <details id="zonesProduct"></details>
-              <button
-                type="button"
-                class="secondary-button"
-                id="zonesRefresh"
-                title="Взять зоны за выбранный период в кабинете WB через расширение"
-              >
-                Обновить зоны</button
-              ><button type="button" class="secondary-button" id="zonesCollapse" aria-pressed="false">Свернуть все</button>
+              <button type="button" class="secondary-button" id="zonesCollapse" aria-pressed="false">Свернуть все</button>
             </div>
           </div>
           <p id="zonesNote" class="keywords-note zones-note">Загрузка…</p>
           <div class="table-wrap">
-            <table class="zones-table" data-width-key="zones-v2">
+            <table class="zones-table" data-width-key="zones-v4">
               <colgroup>
                 <col class="zones-col-date" />
-                <col span="13" />
+                <col span="16" />
               </colgroup>
               <thead id="zonesHead"></thead>
               <tbody id="zonesBody"></tbody>

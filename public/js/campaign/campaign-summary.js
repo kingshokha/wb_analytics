@@ -180,7 +180,7 @@ function renderSummary(c) {
     cpc = c.cpc ?? average('cpc'),
     drr = Number(c.revenue) ? (Number(c.spend || 0) / Number(c.revenue)) * 100 : 0,
     carts = c.carts ?? total('carts'),
-    canceled = zone ? null : (c.canceled ?? total('canceled'));
+    canceled = c.canceled ?? total('canceled');
   const cards = [
     ['Показы', number(c.views), 'views', c.views],
     ['Клики', number(c.clicks), 'clicks', c.clicks],
@@ -193,26 +193,49 @@ function renderSummary(c) {
     ['Добавления в корзину', number(carts), 'carts', carts],
     ['Отмены', canceled == null ? '—' : number(canceled), 'canceled', canceled]
   ];
-  const previous = zone ? zone.previous : state.previous;
+  const previous = zone ? zone.previous : state.previous,
+    titles = summaryConversionTitles(state.summaryZone);
   $('#summary').innerHTML = cards
     .map(
       x =>
-        `<div class="metric"${zone && x[3] == null ? ' title="Отмен по местам показа WB не отдаёт"' : ''}><span>${x[0]}</span><strong>${x[1]}</strong>${x[3] == null ? '' : summaryDelta(x[2], x[3], previous)}</div>`
+        `<div class="metric${titles[x[2]] ? ' metric-conv' : ''}"${titles[x[2]] ? ` title="${esc(titles[x[2]])}"` : ''}><span>${x[0]}</span><strong>${x[1]}</strong>${x[3] == null ? '' : summaryDelta(x[2], x[3], previous)}</div>`
     )
     .join('');
 }
-// Карточки по месту показа («Поиск» — поиск вместе с каталогом, «Рекомендации» — полки): из данных расширения по зонам,
-// по всем артикулам кампании. Если расширение прислало не все дни, сумма — по имеющимся, и над карточками сказано, каких нет.
-// Прошлый период для сравнения — тоже из зон и только если там есть все дни жизни кампании.
+// Подсказки карточек: заказы, сумма, корзины и отмены по типу конверсии и ДРР только по самому товару — из статистики
+// по зонам (WB API v4/fullstats) за выгруженный период; при «Все» — обе зоны вместе.
+function summaryConversionTitles(view) {
+  const range = zoneRange(),
+    days = zones.data?.days || {},
+    keys = SUMMARY_ZONES[view] ? [SUMMARY_ZONES[view].key] : ZONE_KEYS;
+  if (!range) return {};
+  const m = zoneEmpty();
+  for (const d of zoneDates(range.from, range.to)) if (days[d]) keys.forEach(key => zoneAdd(m, zoneSum(days[d][key], null)));
+  if (!m.orders && !m.atbs && !m.canceled) return {};
+  const source = SUMMARY_ZONES[view] ? '' : '\n\nПо статистике зон показов WB';
+  const drr = m.d_sum_price ? (m.spend / m.d_sum_price) * 100 : null;
+  const titles = { orders: 'orders', revenue: 'sum_price', carts: 'atbs', canceled: 'canceled' };
+  const out = {};
+  for (const [card, key] of Object.entries(titles)) {
+    const text = zoneConversionText(m, key);
+    if (text) out[card] = text + source;
+  }
+  if (drr != null)
+    out.drr = `ДРР по самому товару: ${percent(drr)}\n(затраты ÷ сумма заказов самого рекламируемого товара, без других вариантов карточки и других товаров)${source}`;
+  return out;
+}
+// Карточки по месту показа («Поиск» — поиск вместе с каталогом, «Рекомендации» — полки): из статистики по зонам
+// (WB API v4/fullstats), по всем артикулам кампании. Если WB отдал не все дни, сумма — по имеющимся, и над карточками
+// сказано, каких нет. Прошлый период для сравнения — тоже из зон: он запрашивается один раз, когда нужен.
 const SUMMARY_ZONES = {
-  search: { key: 'searchCatalog', name: 'Поиск (вместе с каталогом)' },
-  shelves: { key: 'shelves', name: 'Рекомендации (полки)' }
+  search: { key: 'search', name: 'Поиск (вместе с каталогом)' },
+  recommendation: { key: 'recommendation', name: 'Рекомендации (полки)' }
 };
 function zoneSummary(view) {
   const range = zoneRange(),
     zone = SUMMARY_ZONES[view],
     days = zones.data?.days || {};
-  const empty = { views: 0, clicks: 0, orders: 0, revenue: 0, spend: 0, carts: 0, ctr: 0, cpc: 0 };
+  const empty = { views: 0, clicks: 0, orders: 0, revenue: 0, spend: 0, carts: 0, canceled: 0, ctr: 0, cpc: 0 };
   if (!range) return { campaign: empty, previous: null, note: 'Загрузка данных по зонам…' };
   const sum = (from, to) => {
     const m = zoneEmpty();
@@ -231,6 +254,7 @@ function zoneSummary(view) {
         revenue: m.sum_price,
         spend: m.spend,
         carts: m.atbs,
+        canceled: m.canceled,
         ctr: m.views ? (m.clicks / m.views) * 100 : 0,
         cpc: m.clicks ? m.spend / m.clicks : 0
       }
@@ -249,20 +273,30 @@ function zoneSummary(view) {
     missing = zoneMissing(lifeDates, new Set(Object.keys(days)));
   const created = String(state.campaignCreatedAt || '').slice(0, 10),
     p = state.previous;
-  let previous = null;
+  let previous = null,
+    previousNote = '';
   if (p?.available && p.period) {
     const from = created > p.period.from ? created : p.period.from,
       before = from <= p.period.to ? zoneDates(from, p.period.to) : [];
     if (before.length && before.every(d => days[d]))
       previous = { available: true, period: p.period, campaign: sum(p.period.from, p.period.to).campaign };
+    else if (before.length) {
+      // Прошлый период — один раз за открытие страницы: если WB его не отдал, повторно не просим.
+      const key = `${from}_${p.period.to}`;
+      if (!zones.asked.has(key)) {
+        zones.asked.add(key);
+        loadZones({ from, to: p.period.to });
+      }
+      previousNote = zones.pending.has(key)
+        ? ' · прошлый период для сравнения загружается'
+        : ' · сравнения с прошлым периодом нет: WB не отдал по нему зоны';
+    }
   }
-  const cmp = $('#campaignWbLink')?.href,
-    wb = cmp ? `<a href="${esc(cmp)}" target="_blank" rel="noopener noreferrer">кабинета WB</a>` : 'кабинета WB';
   const note = !zones.data
     ? 'Загрузка данных по зонам…'
     : !now.have
-      ? `${zone.name}: данных по зонам за этот период нет — их присылает расширение Chrome из ${wb}.`
-      : `${zone.name}, по данным расширения${missing ? ` · по зонам есть ${lifeDates.length - lacking} из ${lifeDates.length} дн., нет: ${missing}` : ''}${previous ? '' : ' · сравнения с прошлым периодом нет: по зонам он загружен не весь'}. Отмен по местам показа WB не отдаёт.`;
+      ? `${zone.name}: WB не отдал статистику по зонам за этот период.`
+      : `${zone.name}${missing ? ` · по зонам есть ${lifeDates.length - lacking} из ${lifeDates.length} дн., нет: ${missing}` : ''}${previousNote}.`;
   return { campaign: now.campaign, previous, note };
 }
 async function loadPrevious(period, campaign) {

@@ -68,14 +68,13 @@ const {
   advertisingPrevious,
   campaignBudget,
   campaignNotes,
-  campaignZones,
   depositCampaignBudget,
   renameCampaign,
-  saveCampaignZones,
   setCampaignNote,
   setCampaignPlacements,
   setCampaignStatus
 } = require('./ads/campaign');
+const { campaignZones } = require('./ads/zones');
 const { funnelHistory, funnelOrders, funnelSales, funnelTable, refetchFunnel } = require('./funnel/funnel');
 const { summary, summaryAds } = require('./funnel/summary');
 const { campaignActivity, productDetail, productNotes, setProductNote } = require('./product/product');
@@ -287,21 +286,13 @@ async function handleApi(req, res, url) {
     return send(
       res,
       200,
-      campaignZones(
+      await campaignZones(
         url.searchParams.get('cabinet') || 'demo',
         url.searchParams.get('id'),
         url.searchParams.get('from'),
         url.searchParams.get('to')
       )
     );
-  }
-  // Присылает расширение Chrome. Принимается только от расширения или с самого сайта: обычная страница в браузере
-  // могла бы отправить сюда запрос без предварительной проверки CORS и подложить чужие цифры.
-  if (req.method === 'POST' && url.pathname === '/api/advertising/campaign/zones') {
-    const origin = String(req.headers.origin || '');
-    if (origin && !origin.startsWith('chrome-extension://') && origin !== `http://${req.headers.host}`)
-      throw apiError(403, 'Запрос не от расширения');
-    return send(res, 200, await saveCampaignZones(await readJson(req, 30_000_000)));
   }
   if (req.method === 'POST' && url.pathname === '/api/advertising/campaign/placements') {
     const body = await readJson(req);
