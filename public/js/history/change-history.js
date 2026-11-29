@@ -165,6 +165,11 @@ function changeLink(page, params, label, title) {
     query = new URLSearchParams({ ...params, from: $('#dateFrom').value, to: to > today ? today : to });
   return `<a class="change-link" href="/${page}?${query}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(title)}">${escapeHtml(label)}</a>`;
 }
+// Товар — ссылка на его карточку (card.html, как в «Карточках товаров»); периода у карточки нет.
+function changeCardLink(nmId, label) {
+  const query = new URLSearchParams({ cabinet: state.cabinet, nmId });
+  return `<a class="change-link" href="/card.html?${query}" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара">${escapeHtml(label)}</a>`;
+}
 // Объект изменения. У ставок и минус-фраз подпись таблицы — «Кампания · артикул (артикул продавца)», ID — кампания.
 // У цен и остатков подпись — «артикул продавца · название», ID — артикул WB.
 function changeObject(item) {
@@ -175,12 +180,10 @@ function changeObject(item) {
       product = item.section === 'Реклама' ? '' : parts.slice(1).join(' · '),
       name = (item.section === 'Реклама' ? title : parts[0]) || `Кампания ${item.id}`;
     const nmId = product.match(/^\d+/)?.[0];
-    const productHtml = product
-      ? ` · ${nmId ? changeLink('product.html', { cabinet, nmId }, product, 'Открыть детализацию товара') : escapeHtml(product)}`
-      : '';
+    const productHtml = product ? ` · ${nmId ? changeCardLink(nmId, product) : escapeHtml(product)}` : '';
     return `${changeLink('campaign.html', { cabinet, id: item.id }, name, 'Открыть детализацию кампании')}<small>Кампания ${escapeHtml(item.id)}${productHtml}</small>`;
   }
-  return `${changeLink('product.html', { cabinet, nmId: item.id }, title || `Артикул ${item.id}`, 'Открыть детализацию товара')}<small>Артикул ${escapeHtml(item.id)}</small>`;
+  return `${changeCardLink(item.id, title || `Артикул ${item.id}`)}<small>Артикул ${escapeHtml(item.id)}</small>`;
 }
 // Значение «было / стало»: рубли, штуки, «выкл.» для выключенного места показа, длинные списки артикулов — сокращённо.
 function changeValue(item, value) {
