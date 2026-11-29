@@ -74,6 +74,7 @@ const RUN_LIMIT = 330000;
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('WB')
     .addItem('Обновить сейчас', 'refreshAll')
+    .addItem('Обновить только цены', 'refreshPrices')
     .addSeparator()
     .addItem('Добавить кабинет (токен)', 'addCabinet')
     .addItem('Список кабинетов', 'listCabinets')
@@ -146,6 +147,8 @@ function doGet(e) {
   if (!key || params.key !== key) return jsonOutput({ error: 'Неверный ключ доступа к таблице' });
   if (params.sync) return jsonOutput(syncExport(params));
   if (params.orders) return jsonOutput(ordersExport(params));
+  if (params.log) return jsonOutput(logExport(params));
+  if (params.sheet) return jsonOutput(sheetExport(params));
   const book = SpreadsheetApp.getActive(), log = book.getSheetByName(SHEET_NAMES.log);
   const list = function (value) { return String(value || '').split(',').map(function (item) { return item.trim(); }).filter(String); };
   const ids = list(params.id), sections = list(params.sections), days = Number(params.days) || 0, fromTime = days > 0 ? Date.now() - days * 86400000 : 0;
@@ -210,6 +213,28 @@ function ordersExport(params) {
   });
   return { orders: page, more: offset + page.length < rows.length };
 }
+// «Журнал обновлений» для проверки прогонов: ?log=1&limit=200 — последние строки (новые сверху), не больше 2000.
+function logExport(params) {
+  const target = SpreadsheetApp.getActive().getSheetByName(SHEET_NAMES.log), limit = Math.min(2000, Math.max(1, Number(params.limit) || 200));
+  const rows = target && target.getLastRow() > 1 ? target.getRange(2, 1, Math.min(limit, target.getLastRow() - 1), LOG_HEADERS.length).getValues() : [];
+  return { log: rows.map(function (row) { return { at: isoDate(row[0]), cabinet: row[1], result: row[2] }; }), now: new Date().toISOString() };
+}
+// Текущие листы для сверки с WB: ?sheet=Реклама&offset=0&limit=20000 — заголовки и строки (даты — ISO), порциями.
+// Только листы, которые скрипт перезаписывает целиком; «Истории» и «Заказы» отдаются своими выгрузками выше.
+const EXPORT_SHEETS = [SHEET_NAMES.prices, SHEET_NAMES.ads, SHEET_NAMES.bids, SHEET_NAMES.minus, SHEET_NAMES.stocks];
+function sheetExport(params) {
+  if (EXPORT_SHEETS.indexOf(params.sheet) < 0) return { error: 'Можно выгрузить листы: ' + EXPORT_SHEETS.join(', ') };
+  const target = SpreadsheetApp.getActive().getSheetByName(params.sheet);
+  if (!target || target.getLastRow() < 1) return { headers: [], rows: [], total: 0, more: false };
+  const width = target.getLastColumn(), total = target.getLastRow() - 1;
+  const offset = Math.max(0, Number(params.offset) || 0), limit = Math.min(30000, Math.max(1, Number(params.limit) || 20000)), count = Math.max(0, Math.min(limit, total - offset));
+  const cell = function (value) { return value instanceof Date ? value.toISOString() : value; };
+  return {
+    headers: target.getRange(1, 1, 1, width).getValues()[0],
+    rows: count ? target.getRange(2 + offset, 1, count, width).getValues().map(function (row) { return row.map(cell); }) : [],
+    total: total, more: offset + count < total
+  };
+}
 function jsonOutput(value) { return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON); }
 function isoDate(value) { return value instanceof Date ? value.toISOString() : (value ? String(value) : null); }
 function showSiteKey() {
@@ -268,6 +293,7 @@ function enableHourly() {
 }
 function disableHourly(silent) {
   ScriptApp.getProjectTriggers().forEach(function (trigger) { if (trigger.getHandlerFunction() === 'refreshAll') ScriptApp.deleteTrigger(trigger); });
+  removePriceTriggers();
   if (silent !== true) SpreadsheetApp.getUi().alert('Автообновление выключено. Обновить можно вручную: WB → Обновить сейчас.');
 }
 
@@ -318,21 +344,7 @@ function loadPrices(token) {
   }
   return goods;
 }
-// Названия и артикулы продавца — из карточек (API цен и рекламы их не отдают): { nmID: { title, vendorCode } }.
-// Без категории «Контент» названия и артикулы продавца будут пустыми.
-function loadCards(token) {
-  const cardsById = {};
-  let cursor = { limit: 100 };
-  for (let page = 0; page < 200; page++) {
-    const response = wbFetch(WB_URLS.cards, token, { settings: { sort: { ascending: false }, cursor: cursor, filter: { withPhoto: -1 } } });
-    const cards = response.cards || [];
-    cards.forEach(function (card) { cardsById[card.nmID] = { title: card.title || '', vendorCode: card.vendorCode || '' }; });
-    if (cards.length < 100 || !response.cursor || !response.cursor.nmID) break;
-    cursor = { limit: 100, updatedAt: response.cursor.updatedAt, nmID: response.cursor.nmID };
-    if ((page + 1) % 5 === 0) Utilities.sleep(700);
-  }
-  return cardsById;
-}
+// Названия и артикулы продавца (карточки) — cardsFor в wb-cards.gs: API цен и рекламы их не отдают.
 function loadAdverts(token) { return wbFetch(WB_URLS.adverts, token).adverts || []; }
 // Заказы, у которых статус менялся за последние 30 дней (WB отдаёт не дальше 31 дня). До 10 000 за запрос; дальше —
 // следующая страница с тем же snapshotTime, но не раньше чем через минуту (лимит WB).
@@ -473,23 +485,20 @@ function toDate(value) {
 function refreshAll() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) { notify('Обновление уже идёт — дождитесь его окончания'); return; }
+  let pricesNext = false;
   try {
     const cabinets = getCabinets();
     if (!cabinets.length) { notify('Сначала добавьте кабинет: WB → Добавить кабинет (токен)'); return; }
-    notify('Обновляю цены, рекламу и остатки…');
+    // Цены — отдельным запуском через минуту после этого (wb-prices.gs): вместе им не хватало 6 минут Google.
+    pricesNext = true;
+    notify('Обновляю рекламу, остатки и заказы; цены — следующим запуском через минуту после этого…');
     const book = SpreadsheetApp.getActive(), now = new Date(), started = Date.now();
-    const priceRows = [], adRows = [], bidRowsAll = [], minusRowsAll = [], stockRowsAll = [], logRows = [], failedPrices = {}, failedAds = {}, failedMinus = {}, failedStocks = {};
+    const adRows = [], bidRowsAll = [], minusRowsAll = [], stockRowsAll = [], logRows = [], failedAds = {}, failedMinus = {}, failedStocks = {};
     const orderFeeds = [];
     cabinets.forEach(function (cabinet) {
       const notes = [];
-      // Карточки нужны обоим листам: названия — ценам, артикулы продавца — рекламе.
-      let cards = {};
-      try { cards = loadCards(cabinet.token); } catch (error) { notes.push('карточки (названия и артикулы продавца) не получены: ' + error.message); }
-      try {
-        const goods = loadPrices(cabinet.token);
-        goods.forEach(function (good) { priceRows.push(priceRow(cabinet.name, good, cards, now)); });
-        notes.unshift('цены: ' + goods.length + ' товаров');
-      } catch (error) { failedPrices[cabinet.name] = true; notes.unshift('цены: ошибка — ' + error.message); }
+      // Карточки — для названий и артикулов продавца в рекламе, остатках и заказах.
+      const cards = cardsFor(book, cabinet, notes, started + CARDS_BUDGET);
       try {
         const adverts = loadAdverts(cabinet.token);
         adverts.forEach(function (advert) { adRows.push(adRow(cabinet.name, advert, cards, now)); bidRowsAll.push.apply(bidRowsAll, bidRows(cabinet.name, advert, cards, now)); });
@@ -541,17 +550,10 @@ function refreshAll() {
         title: function (row) { return [row[4], row[5]].filter(String).join(' · '); },
         log: { name: SHEET_NAMES.stockHistory, headers: STOCK_HISTORY_HEADERS }, formats: { 7: '#,##0', 8: DATE_FORMAT } });
     });
-    priceRows.sort(function (a, b) { return String(a[0]).localeCompare(b[0]) || String(a[2]).localeCompare(b[2]) || a[1] - b[1]; });
     const statusOrder = function (row) { return row[3] in AD_STATUS_ORDER ? AD_STATUS_ORDER[row[3]] : 9; };
     adRows.sort(function (a, b) { return String(a[0]).localeCompare(b[0]) || statusOrder(a) - statusOrder(b) || String(a[2]).localeCompare(b[2]); });
     bidRowsAll.sort(function (a, b) { return String(a[0]).localeCompare(b[0]) || statusOrder(a) - statusOrder(b) || String(a[2]).localeCompare(b[2]) || String(a[6]).localeCompare(b[6]) || a[5] - b[5]; });
     const history = [];
-    // Цены — самый тяжёлый шаг (лист на десятки тысяч товаров и иногда тысячи изменений), ему нужен больший запас.
-    step('цены', 120000, function () {
-      writeWithHistory(book, history, now, { name: SHEET_NAMES.prices, headers: PRICE_HEADERS, rows: priceRows, failed: failedPrices, tracked: PRICE_TRACKED, section: 'Цены',
-        title: function (row) { return [row[2], row[3]].filter(String).join(' · '); }, summary: function (row) { return row[6]; },
-        formats: { 5: '#,##0', 6: '0', 7: '#,##0', 8: '0', 9: '#,##0', 11: DATE_FORMAT } });
-    });
     step('реклама', 30000, function () {
       writeWithHistory(book, history, now, { name: SHEET_NAMES.ads, headers: AD_HEADERS, rows: adRows, failed: failedAds, tracked: AD_TRACKED, section: 'Реклама',
         title: function (row) { return row[2]; }, summary: function (row) { return row[3]; }, listColumn: AD_LIST_COLUMN,
@@ -577,9 +579,13 @@ function refreshAll() {
     logRows.push([now, '—', 'время: ' + timings.join(', ') + ', всего ' + Math.round((Date.now() - started) / 1000) + ' с' +
       (skipped.length ? '; не успели до лимита Google в 6 минут, перенесено на следующий час: ' + skipped.join(', ') : '')]);
     prependRows(sheet(book, SHEET_NAMES.log), LOG_HEADERS, logRows, { 1: DATE_FORMAT });
-    notify('Готово: товаров ' + priceRows.length + ', кампаний ' + adRows.length + ', ставок ' + bidRowsAll.length + ', остатков ' + stockRowsAll.length +
-      ', изменений ' + history.length + ', изменений остатков ' + stockHistory.length + ', новых заказов ' + orderResult.added + ', обновлено заказов ' + orderResult.updated);
-  } finally { lock.releaseLock(); }
+    notify('Готово: кампаний ' + adRows.length + ', ставок ' + bidRowsAll.length + ', остатков ' + stockRowsAll.length +
+      ', изменений ' + history.length + ', изменений остатков ' + stockHistory.length + ', новых заказов ' + orderResult.added + ', обновлено заказов ' + orderResult.updated +
+      '. Цены обновятся через минуту.');
+  } finally {
+    lock.releaseLock();
+    if (pricesNext) schedulePrices();
+  }
 }
 
 // Пишет лист заново и складывает в history отличия от того, что было на листе до обновления.

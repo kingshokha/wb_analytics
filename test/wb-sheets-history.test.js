@@ -74,7 +74,8 @@ function script() {
       getScriptProperties: () => ({ getProperty: key => props[key] ?? null, setProperty: (key, value) => (props[key] = value) })
     }
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'google-sheets', 'wb-sheets.gs'), 'utf8'), context);
+  for (const file of ['wb-sheets.gs', 'wb-prices.gs', 'wb-cards.gs'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'google-sheets', file), 'utf8'), context);
   // Константы скрипта объявлены через const — свойствами контекста они не становятся, читаем их выражением.
   const value = name => vm.runInContext(name, context);
   return { context, book, sheets, calls, props, value };
@@ -157,4 +158,176 @@ test('doGet по артикулу отдаёт самые свежие стро�
   const result = context.doGet({ parameter: { key: 'k', id: '7' } });
   assert.equal(result.items.length, 3000);
   assert.equal(result.items[0].before, 3004, 'первая — самая свежая');
+});
+
+// Отдельный запуск цен (google-sheets/wb-prices.gs): триггеры, блокировка и ответы WB — подделки.
+function pricesScript({ busy = false, price = 1000 } = {}) {
+  const env = script();
+  const triggers = [];
+  const trigger = (handler, after) => ({ handler, after, getHandlerFunction: () => handler });
+  env.triggers = triggers;
+  env.props.WB_CABINETS = JSON.stringify([{ name: 'Samiri', token: 't' }]);
+  env.context.ScriptApp = {
+    getProjectTriggers: () => triggers.slice(),
+    deleteTrigger: item => triggers.splice(triggers.indexOf(item), 1),
+    newTrigger: handler => ({ timeBased: () => ({ after: ms => ({ create: () => triggers.push(trigger(handler, ms)) }) }) })
+  };
+  env.context.LockService = { getScriptLock: () => ({ tryLock: () => !busy, releaseLock() {} }) };
+  env.setPrice = value => (price = value);
+  // Карточки: cardRequests — тела запросов; cardsReply(settings) — ответ (по умолчанию одна карточка и её курсор).
+  env.cardRequests = [];
+  env.cardsReply = () => ({
+    cards: [{ nmID: 7, title: 'Зарядка 67W', vendorCode: 'xiaomi 67w' }],
+    cursor: { updatedAt: '2026-11-29T10:00:00Z', nmID: 7, total: 1 }
+  });
+  env.context.UrlFetchApp = {
+    fetch: (url, options) => {
+      const settings = url.includes('cards/list') && JSON.parse(options.payload).settings;
+      if (settings) env.cardRequests.push(settings);
+      const body = settings
+        ? env.cardsReply(settings)
+        : {
+            data: {
+              listGoods: [
+                {
+                  nmID: 7,
+                  vendorCode: 'xiaomi 67w',
+                  discount: 50,
+                  sizes: [{ price, discountedPrice: price / 2, clubDiscountedPrice: price / 2 }]
+                }
+              ]
+            }
+          };
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(body) };
+    }
+  };
+  return env;
+}
+
+test('цены пишутся отдельным запуском: лист «Цены», изменение в «Историю», строка времени в «Журнал»', () => {
+  const env = pricesScript();
+  env.triggers.push({ getHandlerFunction: () => 'refreshPrices' }, { getHandlerFunction: () => 'refreshAll' });
+  env.context.refreshPrices();
+  assert.deepEqual(
+    env.triggers.map(t => t.getHandlerFunction()),
+    ['refreshAll'],
+    'отработавший разовый запуск цен убран, часовой — остался'
+  );
+  assert.deepEqual(env.sheets['Цены'].rows[1].slice(0, 7), ['Samiri', 7, 'xiaomi 67w', 'Зарядка 67W', 1000, 50, 500]);
+  env.setPrice(1500);
+  env.context.refreshPrices();
+  const changes = env.sheets['История'].rows.slice(1).filter(row => row[2] === 'Цены');
+  assert.ok(
+    changes.some(row => row[5] === 'Цена со скидкой, ₽' && row[6] === 500 && row[7] === 750),
+    JSON.stringify(changes)
+  );
+  const log = env.sheets['Журнал обновлений'].rows.map(row => row[2]);
+  assert.ok(
+    log.some(text => /^цены — время: загрузка из WB \d+ с, запись \d+ с; изменений цен \d+/.test(text)),
+    log.join('\n')
+  );
+  assert.ok(log.includes('цены: 1 товаров; карточки: загружены все (1)'), log.join('\n'));
+});
+
+test('карточки: первый раз — все, дальше только изменённые после курсора, остальные названия — с листа «Цены»', () => {
+  const env = pricesScript();
+  env.context.refreshPrices();
+  assert.deepEqual(env.cardRequests[0], { sort: { ascending: true }, cursor: { limit: 100 }, filter: { withPhoto: -1 } });
+  assert.deepEqual(JSON.parse(env.props['cardsCursor:Samiri']), { updatedAt: '2026-11-29T10:00:00Z', nmID: 7 });
+  // Новых карточек нет: WB отдаёт пустую страницу — название берётся с листа «Цены», курсор не сбрасывается.
+  env.cardsReply = () => ({ cards: [], cursor: { total: 0 } });
+  env.context.refreshPrices();
+  assert.deepEqual(env.cardRequests[1].cursor, { limit: 100, updatedAt: '2026-11-29T10:00:00Z', nmID: 7 });
+  assert.equal(env.sheets['Цены'].rows[1][3], 'Зарядка 67W');
+  assert.deepEqual(JSON.parse(env.props['cardsCursor:Samiri']), { updatedAt: '2026-11-29T10:00:00Z', nmID: 7 });
+  // Карточку переименовали — новое название приходит догрузкой.
+  env.cardsReply = () => ({
+    cards: [{ nmID: 7, title: 'Зарядка 67W GaN', vendorCode: 'xiaomi 67w' }],
+    cursor: { updatedAt: '2026-11-29T12:00:00Z', nmID: 7, total: 1 }
+  });
+  env.context.refreshPrices();
+  assert.equal(env.sheets['Цены'].rows[1][3], 'Зарядка 67W GaN');
+  assert.equal(JSON.parse(env.props['cardsCursor:Samiri']).updatedAt, '2026-11-29T12:00:00Z');
+  // Ошибка WB по карточкам — цены всё равно пишутся с известными названиями.
+  env.cardsReply = () => {
+    throw new Error('нет');
+  };
+  env.context.UrlFetchApp.fetch = ((fetch, base) => (url, options) => (url.includes('cards/list') ? fetch() : base(url, options)))(
+    () => ({ getResponseCode: () => 401, getContentText: () => '' }),
+    env.context.UrlFetchApp.fetch
+  );
+  env.context.refreshPrices();
+  assert.equal(env.sheets['Цены'].rows[1][3], 'Зарядка 67W GaN');
+  assert.ok(
+    env.sheets['Журнал обновлений'].rows.some(row =>
+      /карточки \(названия и артикулы продавца\) не получены: WB не принял токен/.test(row[2])
+    )
+  );
+});
+
+test('цены: занято другим обновлением — повтор через 5 минут; общее обновление ставит цены через минуту', () => {
+  const busy = pricesScript({ busy: true });
+  busy.context.refreshPrices();
+  assert.deepEqual(
+    busy.triggers.map(t => [t.handler, t.after]),
+    [['refreshPrices', 300000]]
+  );
+  assert.equal(busy.sheets['Цены'], undefined);
+  const env = pricesScript();
+  env.context.schedulePrices();
+  env.context.schedulePrices();
+  assert.deepEqual(
+    env.triggers.map(t => [t.handler, t.after]),
+    [['refreshPrices', 60000]],
+    'один разовый запуск, без дублей'
+  );
+});
+
+test('doGet ?log=1 отдаёт последние строки «Журнала обновлений»', () => {
+  const { context, book, value } = script();
+  const sheet = book.insertSheet('Журнал обновлений');
+  const date = ms => vm.runInContext(`new Date(${ms})`, context);
+  sheet.rows = [
+    value('LOG_HEADERS').slice(),
+    [date(Date.UTC(2026, 10, 29, 9)), '—', 'новая'],
+    [date(Date.UTC(2026, 10, 29, 8)), 'Samiri', 'старая']
+  ];
+  const props = { WB_SITE_KEY: 'k' };
+  context.PropertiesService = { getScriptProperties: () => ({ getProperty: key => props[key] ?? null }) };
+  context.ContentService = { createTextOutput: text => ({ setMimeType: () => JSON.parse(text) }), MimeType: { JSON: 'json' } };
+  const result = context.doGet({ parameter: { key: 'k', log: '1', limit: '1' } });
+  assert.deepEqual(result.log, [{ at: '2026-11-29T09:00:00.000Z', cabinet: '—', result: 'новая' }]);
+  assert.equal(context.doGet({ parameter: { key: 'нет', log: '1' } }).error, 'Неверный ключ доступа к таблице');
+});
+
+test('карточки: большой кабинет грузится по частям — предел времени, курсор сохраняется, следующий прогон продолжает', () => {
+  const env = pricesScript();
+  // 250 карточек, по 100 на странице; страница — карточки после курсора по возрастанию nmID.
+  env.cardsReply = settings => {
+    const after = settings.cursor.nmID || 0;
+    const cards = Array.from({ length: Math.min(100, 250 - after) }, (_, i) => ({
+      nmID: after + i + 1,
+      title: `Товар ${after + i + 1}`,
+      vendorCode: `v${after + i + 1}`
+    }));
+    const last = cards[cards.length - 1];
+    return { cards, cursor: last ? { updatedAt: `t${last.nmID}`, nmID: last.nmID, total: cards.length } : { total: 0 } };
+  };
+  const notes = [];
+  const first = env.context.cardsFor(env.book, { name: 'Samiri', token: 't' }, notes, Date.now() - 1);
+  assert.equal(Object.keys(first).length, 100, 'время вышло — только одна страница');
+  assert.match(notes[0], /загружено 100, остальные — в следующий прогон/);
+  assert.deepEqual(JSON.parse(env.props['cardsCursor:Samiri']), { updatedAt: 't100', nmID: 100 });
+  // Лист «Цены» уже с названиями первой сотни — следующий прогон продолжает с курсора, без начала заново.
+  env.book.insertSheet('Цены').rows = [
+    vm.runInContext('PRICE_HEADERS', env.context).slice(),
+    ...Object.keys(first).map(id => ['Samiri', Number(id), first[id].vendorCode, first[id].title])
+  ];
+  const second = env.context.cardsFor(env.book, { name: 'Samiri', token: 't' }, [], Date.now() + 60000);
+  assert.equal(Object.keys(second).length, 250);
+  assert.equal(second[250].title, 'Товар 250');
+  assert.deepEqual(
+    env.cardRequests.map(settings => settings.cursor.nmID || 0),
+    [0, 100, 200]
+  );
 });
