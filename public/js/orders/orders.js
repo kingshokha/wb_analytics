@@ -145,11 +145,20 @@ function renderOrders() {
   $('#ordersBody').innerHTML = rows
     .map(o => {
       const s = feedStatus(o);
-      const picture = o.photo ? `<img src="${escapeHtml(o.photo)}" alt="" loading="lazy">` : escapeHtml(String(o.name || 'Т')[0]);
+      const picture = o.photo
+        ? `<img class="order-photo" src="${escapeHtml(o.photo)}" alt="" loading="lazy">`
+        : escapeHtml(String(o.name || 'Т')[0]);
       const ordered = o.orderedAt || o.createdAt;
-      return `<tr><td><strong>${formatDate(ordered)}</strong><small>Оформление</small></td><td><strong>${formatDate(o.createdAt)}</strong><small>Текущий статус</small></td><td><div class="product"><span class="product-icon ${o.photo ? 'has-photo' : ''}">${picture}</span><span><strong>${escapeHtml(o.name || 'Товар')}</strong><small>${o.brand ? `${escapeHtml(o.brand)} · ` : ''}${escapeHtml(o.article || '')} · nmID ${escapeHtml(o.nmId || '—')}</small></span></div></td><td><strong>${escapeHtml(o.warehouse || '—')}</strong><small>${escapeHtml(o.warehouseRegion || '')}</small></td><td><strong>${escapeHtml(o.destinationCity || '—')}</strong><small>${escapeHtml(o.destinationDistrict || '')}</small></td><td><strong>${fmtMoney(o.price, o.currencyCode)}</strong>${o.buyerPrice != null && o.buyerPrice !== o.price ? `<small title="Сколько платит покупатель с учётом скидки WB (СПП)">покупатель ${fmtMoney(o.buyerPrice, o.currencyCode)}</small>` : ''}</td><td><span class="status ${s[1]}">${s[0]}</span></td><td class="order-id"><small title="${escapeHtml(o.id)}">${escapeHtml(o.id)}</small></td></tr>`;
+      // Название — ссылка на карточку товара (card.html) выбранного кабинета, в новой вкладке.
+      const name = escapeHtml(o.name || 'Товар'),
+        title = /^\d+$/.test(String(o.nmId || ''))
+          ? `<a class="product-name-link" href="/card.html?${new URLSearchParams({ cabinet: state.cabinet, nmId: o.nmId })}" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара">${name}</a>`
+          : name;
+      return `<tr><td><strong>${formatDate(ordered)}</strong><small>Оформление</small></td><td><strong>${formatDate(o.createdAt)}</strong><small>Текущий статус</small></td><td><div class="product"><span class="product-icon ${o.photo ? 'has-photo' : ''}">${picture}</span><span><strong>${title}</strong><small>${o.brand ? `${escapeHtml(o.brand)} · ` : ''}${escapeHtml(o.article || '')} · nmID ${escapeHtml(o.nmId || '—')}</small></span></div></td><td><strong>${escapeHtml(o.warehouse || '—')}</strong><small>${escapeHtml(o.warehouseRegion || '')}</small></td><td><strong>${escapeHtml(o.destinationCity || '—')}</strong><small>${escapeHtml(o.destinationDistrict || '')}</small></td><td><strong>${fmtMoney(o.price, o.currencyCode)}</strong>${o.buyerPrice != null && o.buyerPrice !== o.price ? `<small title="Сколько платит покупатель с учётом скидки WB (СПП)">покупатель ${fmtMoney(o.buyerPrice, o.currencyCode)}</small>` : ''}</td><td><span class="status ${s[1]}">${s[0]}</span></td><td class="order-id"><small title="${escapeHtml(o.id)}">${escapeHtml(o.id)}</small></td></tr>`;
     })
     .join('');
+  // Увеличенное фото при наведении — общий компонент (js/main/core.js), как в остальных разделах.
+  $$('#ordersBody .order-photo').forEach(image => bindPhotoPreview(image));
 }
 
 // Предупреждения общей загрузки (лента заказов, баланс, новые задания) — в уведомлениях ленты заказов;
