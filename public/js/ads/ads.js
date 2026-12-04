@@ -424,11 +424,14 @@ const AD_CAMPAIGN_COLUMNS = [
     key: 'name',
     label: 'Кампания',
     fixed: true,
-    width: 295,
+    width: 325,
     cell: x => {
       const photo = x.photo ? `<img class="ad-product-photo" src="${escapeHtml(x.photo)}" alt="" loading="lazy">` : '',
-        query = new URLSearchParams({ cabinet: state.cabinet, id: x.id, from: $('#dateFrom').value, to: $('#dateTo').value });
-      return `<div class="ad-product-name"><a class="campaign-open" href="/campaign.html?${query}" target="_blank" rel="noopener noreferrer" title="Открыть детализацию кампании" aria-label="Открыть детализацию кампании «${escapeHtml(x.name)}»"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="3"/><path d="M6.25 9.75l3.5-3.5M6.75 6.25h3v3"/></svg></a>${photo}<span><strong><a class="campaign-wb-link" href="${escapeHtml(adWbCampaignUrl(x.id))}" target="_blank" rel="noopener noreferrer" title="Открыть кампанию в кабинете WB">${escapeHtml(x.name)}</a></strong><small><button type="button" class="copy-article" data-copy="${escapeHtml(x.id)}" title="Скопировать ID">ID ${escapeHtml(x.id)}</button> · ${escapeHtml((x.paymentType || '—').toUpperCase())} · ${escapeHtml(adBidType(x.bidType))}</small></span></div>`;
+        query = new URLSearchParams({ cabinet: state.cabinet, id: x.id, from: $('#dateFrom').value, to: $('#dateTo').value }),
+        toggle = x.nmIds?.length
+          ? adToggle('data-ad-campaign-toggle', x.id, state.adCampaignOpen.has(String(x.id)), 'Артикулы кампании')
+          : AD_TOGGLE_STUB;
+      return `<div class="ad-product-name">${toggle}<a class="campaign-open" href="/campaign.html?${query}" target="_blank" rel="noopener noreferrer" title="Открыть детализацию кампании" aria-label="Открыть детализацию кампании «${escapeHtml(x.name)}»"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="3"/><path d="M6.25 9.75l3.5-3.5M6.75 6.25h3v3"/></svg></a>${photo}<span><strong><a class="campaign-wb-link" href="${escapeHtml(adWbCampaignUrl(x.id))}" target="_blank" rel="noopener noreferrer" title="Открыть кампанию в кабинете WB">${escapeHtml(x.name)}</a></strong><small><button type="button" class="copy-article" data-copy="${escapeHtml(x.id)}" title="Скопировать ID">ID ${escapeHtml(x.id)}</button> · ${escapeHtml((x.paymentType || '—').toUpperCase())} · ${escapeHtml(adBidType(x.bidType))}</small></span></div>`;
     }
   },
   {
@@ -594,7 +597,10 @@ function renderAdCampaigns() {
   $('#adCampaignCount').textContent = `${rows.length} из ${items.length} кампаний${adCompareNote()}`;
   $('#emptyAds').classList.toggle('hidden', rows.length > 0);
   $('#adCampaignsBody').innerHTML = rows
-    .map(x => `<tr data-campaign-id="${escapeHtml(x.id)}">${columns.map(c => `<td>${c.cell(x)}${adDelta(c.key, x)}</td>`).join('')}</tr>`)
+    .map(
+      x =>
+        `<tr data-campaign-id="${escapeHtml(x.id)}">${columns.map(c => `<td>${c.cell(x)}${adDelta(c.key, x)}</td>`).join('')}</tr>${state.adCampaignOpen.has(String(x.id)) ? adCampaignArticleRows(x, columns) : ''}`
+    )
     .join('');
   bindAdPhotoPreviews('#adCampaignsBody');
   $$('[data-ad-sort]').forEach(
@@ -670,58 +676,7 @@ document.addEventListener('dragend', () => {
   clearAdColumnDrop();
   adColumnDrag.key = '';
 });
-// Кампании каждого товара: строки productDaily (кампания × артикул × день) складываются по паре «артикул + кампания».
-// Показываем только кампании, где у артикула за период были показы или расход; внутри товара — по убыванию расхода.
-const adProductCampaignCache = new WeakMap();
-function adProductCampaigns(ads) {
-  if (!ads) return new Map();
-  if (adProductCampaignCache.has(ads)) return adProductCampaignCache.get(ads);
-  const campaigns = new Map((ads.campaigns || []).map(c => [String(c.id), c])),
-    pairs = new Map();
-  for (const row of ads.productDaily || []) {
-    if (row.advertId === undefined) continue;
-    const key = `${row.nmId}:${row.advertId}`;
-    let pair = pairs.get(key);
-    if (!pair) {
-      pair = { nmId: row.nmId, advertId: row.advertId, views: 0, clicks: 0, spend: 0, carts: 0, orders: 0, revenue: 0 };
-      pairs.set(key, pair);
-    }
-    ['views', 'clicks', 'spend', 'carts', 'orders', 'revenue'].forEach(k => (pair[k] += Number(row[k] || 0)));
-  }
-  const byProduct = new Map();
-  for (const pair of pairs.values()) {
-    if (!pair.views && !pair.spend) continue;
-    const c = campaigns.get(String(pair.advertId)) || {},
-      ratio = (a, b, m = 100) => (b ? (a / b) * m : 0);
-    const row = {
-      ...pair,
-      name: c.name || `Кампания #${pair.advertId}`,
-      status: c.status,
-      paymentType: c.paymentType,
-      bidType: c.bidType,
-      ctr: ratio(pair.clicks, pair.views),
-      cpm: ratio(pair.spend, pair.views, 1000),
-      cr: ratio(pair.orders, pair.clicks),
-      cpo: ratio(pair.spend, pair.orders, 1),
-      drr: ratio(pair.spend, pair.revenue)
-    };
-    const key = String(pair.nmId);
-    if (!byProduct.has(key)) byProduct.set(key, []);
-    byProduct.get(key).push(row);
-  }
-  byProduct.forEach(list => list.sort((a, b) => b.spend - a.spend));
-  adProductCampaignCache.set(ads, byProduct);
-  return byProduct;
-}
-// nested — строка кампании внутри товара: заказы воронки относятся к товару целиком, у кампании их нет.
-function adProductMetricCells(x, nested = false) {
-  return `<td>${fmtRub(x.spend)}</td><td>${fmtNum(x.views)}</td><td>${fmtNum(x.clicks)}</td><td>${fmtPercent(x.ctr)}</td><td>${fmtRub(x.cpm)}</td><td>${fmtNum(x.carts)}</td><td>${fmtNum(x.orders)}</td><td>${nested ? '' : adFunnelCell(x)}</td><td>${fmtPercent(x.cr)}</td><td>${adCpo(x)}</td><td>${fmtRub(x.revenue)}</td><td>${fmtPercent(x.drr)}</td>`;
-}
-function adProductCampaignRow(x) {
-  const s = adStatus(x.status),
-    query = new URLSearchParams({ cabinet: state.cabinet, id: x.advertId, from: $('#dateFrom').value, to: $('#dateTo').value });
-  return `<tr class="ad-product-campaign"><td><div class="ad-product-campaign-name"><span><strong><a href="/campaign.html?${query}" target="_blank" rel="noopener noreferrer" title="Открыть детализацию кампании">${escapeHtml(x.name)}</a></strong><small><button type="button" class="copy-article" data-copy="${escapeHtml(x.advertId)}" title="Скопировать ID">ID ${escapeHtml(x.advertId)}</button> · <span class="status ${s[1]}">${s[0]}</span>${x.paymentType ? ` · ${escapeHtml(x.paymentType.toUpperCase())}` : ''}</small></span></div></td>${adProductMetricCells(x, true)}</tr>`;
-}
+// Строки под стрелками (артикулы кампании, кампании товара) и ячейка товара — ad-breakdown.js.
 function renderAdProducts(items) {
   const rows = [...items].sort((a, b) => {
     const key = state.adProductSort.key,
@@ -730,24 +685,16 @@ function renderAdProducts(items) {
       result = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv), 'ru', { numeric: true });
     return state.adProductSort.dir === 'asc' ? result : -result;
   });
-  const byProduct = adProductCampaigns(state.ads);
   $('#adProductsBody').innerHTML = rows.length
     ? rows
         .map(x => {
-          const photo = x.photo ? `<img class="ad-product-photo" src="${escapeHtml(x.photo)}" alt="" loading="lazy">` : '',
-            key = String(x.nmId),
-            campaigns = byProduct.get(key) || [],
-            open = campaigns.length && state.adProductOpen.has(key);
-          const toggle = campaigns.length
-            ? `<button type="button" class="ad-product-toggle" data-ad-product-toggle="${escapeHtml(key)}" aria-expanded="${open ? 'true' : 'false'}" title="Кампании с этим товаром: ${campaigns.length}" aria-label="Кампании с товаром ${escapeHtml(key)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg></button>`
-            : '<i class="ad-product-toggle-stub"></i>';
-          const detail = x.nmId
-              ? `<a class="campaign-open" href="/product.html?${new URLSearchParams({ cabinet: state.cabinet, nmId: x.nmId, from: $('#dateFrom').value, to: $('#dateTo').value })}" target="_blank" rel="noopener noreferrer" title="Открыть детализацию товара: органика и реклама по дням" aria-label="Открыть детализацию товара «${escapeHtml(x.name)}»"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="1.75" width="12.5" height="12.5" rx="3"/><path d="M6.25 9.75l3.5-3.5M6.75 6.25h3v3"/></svg></a>`
-              : '',
-            name = x.nmId
-              ? `<a class="campaign-wb-link" href="https://www.wildberries.ru/catalog/${encodeURIComponent(x.nmId)}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть товар на WB">${escapeHtml(x.name)}</a>`
-              : escapeHtml(x.name);
-          return `<tr${open ? ' class="ad-product-open"' : ''}><td><div class="ad-product-name">${toggle}${detail}${photo}<span><strong>${name}</strong><small><button class="copy-article" data-copy="${escapeHtml(x.nmId || '')}">Арт. WB ${escapeHtml(x.nmId || '—')}</button>${x.vendorCode ? ` · <button class="copy-article" data-copy="${escapeHtml(x.vendorCode)}">${escapeHtml(x.vendorCode)}</button>` : ''}${x.barcode ? ` · <button class="copy-article" data-copy="${escapeHtml(x.barcode)}">${escapeHtml(x.barcode)}</button>` : ''}</small></span></div></td>${adProductMetricCells(x)}</tr>${open ? campaigns.map(adProductCampaignRow).join('') : ''}`;
+          const key = String(x.nmId),
+            campaigns = adProductCampaigns(key),
+            open = campaigns.length && state.adProductOpen.has(key),
+            toggle = campaigns.length
+              ? adToggle('data-ad-product-toggle', key, open, `Кампании с этим товаром: ${campaigns.length}`)
+              : AD_TOGGLE_STUB;
+          return `<tr${open ? ' class="ad-product-open"' : ''}><td>${adProductNameCell(x, toggle)}</td>${adProductMetricCells(x)}</tr>${open ? campaigns.map(adProductCampaignRow).join('') : ''}`;
         })
         .join('')
     : '<tr><td colspan="13" class="empty-row">WB не вернул детализацию по товарам за этот период</td></tr>';

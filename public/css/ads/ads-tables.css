@@ -199,6 +199,14 @@ a.nav-item:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* Артикулы кампании под её строкой: артикул продавца виден целиком — по нему различают цвета одного товара */
+.ad-campaign-article td {
+  background: #fafbfa;
+}
+.ad-campaign-article .ad-product-name small {
+  display: block;
+  white-space: normal;
+}
 .ad-product-campaign td {
   background: #fafbfa;
   font-size: 13px;

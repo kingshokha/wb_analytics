@@ -271,6 +271,7 @@ function enrichAdvertising(summary, cards = []) {
       {
         name: card.title || `Товар ${card.nmID}`,
         vendorCode: card.vendorCode || '',
+        subject: card.subjectName || '',
         photo: cardPhoto(card),
         barcode: card.sizes?.[0]?.skus?.[0] || ''
       }
@@ -284,7 +285,13 @@ function enrichAdvertising(summary, cards = []) {
     nmVendorCodes: Object.fromEntries((campaign.nmIds || []).slice(0, 100).map(nmId => [nmId, byNmId.get(String(nmId))?.vendorCode || '']))
   }));
   const productDaily = (summary.productDaily || []).map(row => ({ ...row, ...(byNmId.get(String(row.nmId)) || {}) }));
-  return { ...summary, products, campaigns, productDaily };
+  // nmCards — названия, артикулы и фото всех товаров кампаний, в том числе без показов: строки артикулов под стрелкой кампании.
+  const nmCards = {};
+  for (const nmId of [...campaigns.flatMap(campaign => campaign.nmIds || []), ...productDaily.map(row => row.nmId)]) {
+    const card = byNmId.get(String(nmId));
+    if (card) nmCards[nmId] = card;
+  }
+  return { ...summary, products, campaigns, productDaily, nmCards };
 }
 
 function demoAdProducts(campaignIndex, views, clicks, spend, orders, revenue) {

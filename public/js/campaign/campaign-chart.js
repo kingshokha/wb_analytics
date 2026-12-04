@@ -6,8 +6,28 @@
 // линия, ближайшая к курсору; в подсказке — все линии дня, выделенная ярче. Справа у линий — подпись с последним значением.
 // Над графиком — флажки изменений кампании из Google Таблицы (chartEvents ниже).
 const CARD_COLORS = ['#b35b45', '#5a7d9a', '#8b6b3f', '#277a70', '#d77b28'];
+// Артикулы для графика (линии затрат и флажки цен): рекламируемые товары и товары той же категории (предмета WB).
+// Товар другой категории попадает в статистику, когда его кладут в корзину или заказывают после клика по рекламе
+// (конверсия «Другие товары»): в таблицах он остаётся, на графике не показывается. Категория неизвестна — показывается.
+function chartProductIds() {
+  const products = new Map([...(state.setupProducts || [])].map(([nmId, item]) => [nmId, { subject: item.subject, advertised: true }]));
+  for (const row of state.productDaily) {
+    const nmId = String(row.nmId),
+      product = products.get(nmId) || { subject: '', advertised: false };
+    if (row.subject) product.subject = row.subject;
+    if (row.views > 0 || row.clicks > 0 || row.spend > 0) product.advertised = true;
+    products.set(nmId, product);
+  }
+  const subjects = new Set([...products.values()].filter(item => item.advertised && item.subject).map(item => item.subject));
+  return new Set(
+    [...products]
+      .filter(([, item]) => item.advertised || !item.subject || !subjects.size || subjects.has(item.subject))
+      .map(([nmId]) => nmId)
+  );
+}
 function chartSeries() {
-  const cards = [...new Map(state.productDaily.map(r => [String(r.nmId), r])).values()];
+  const shown = chartProductIds(),
+    cards = [...new Map(state.productDaily.map(r => [String(r.nmId), r])).values()].filter(card => shown.has(String(card.nmId)));
   return [
     ...chartMetrics.map(m => ({ ...m, hidden: !state.visibleMetrics.has(m.key) })),
     ...cards.map((c, i) => ({
@@ -102,13 +122,12 @@ const mskDay = iso => {
   return Number.isFinite(time) ? new Date(time + 3 * 3_600_000).toISOString().slice(0, 10) : '';
 };
 const dayOf = row => String(row.date || '').slice(0, 10);
-// Товары кампании — из статистики по артикулам и из настроек (ставки); WB отдаёт историю цен до 50 артикулов за запрос.
+// Товары кампании — из статистики по артикулам и из настроек (ставки), без товаров другой категории (chartProductIds);
+// историю цен сервер отдаёт до 50 артикулов за запрос.
 function loadChartEvents() {
   if (!window.SheetSync) return;
   const id = params.get('id') || '',
-    nmIds = [...new Set([...state.productDaily.map(row => String(row.nmId)), ...(state.setupProducts?.keys() || [])])]
-      .filter(value => /^\d+$/.test(value))
-      .slice(0, 50),
+    nmIds = [...chartProductIds()].filter(value => /^\d+$/.test(value)).slice(0, 50),
     key = `${id}|${nmIds.join(',')}`;
   if (sheetEvents.key === key) return;
   Object.assign(sheetEvents, { key, campaign: [], prices: [], loaded: false });

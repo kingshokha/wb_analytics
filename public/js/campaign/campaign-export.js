@@ -212,7 +212,7 @@ async function exportHistoryRun(from, to, silent) {
   state.rows = result.campaign.daily || [];
   state.productDaily = result.productDaily || [];
   state.setupProducts = new Map(
-    (result.setup?.bids || []).map(item => [String(item.nmId), { name: item.name, vendorCode: item.vendorCode }])
+    (result.setup?.bids || []).map(item => [String(item.nmId), { name: item.name, vendorCode: item.vendorCode, subject: item.subject }])
   );
   state.activity = result.activity || null;
   state.campaignCreatedAt = result.campaign?.createdAt || '';

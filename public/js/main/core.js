@@ -28,6 +28,7 @@ const state = {
   adStatuses: new Set(['9', '11']),
   adProductSort: { key: 'spend', dir: 'desc' },
   adProductOpen: new Set(),
+  adCampaignOpen: new Set(),
   stockSelected: new Set(),
   stockFilters: { warehouses: new Set(), categories: new Set(), availability: new Set(), trash: new Set() },
   stockSort: { key: 'amount', dir: 'desc' },
