@@ -103,7 +103,7 @@ function openPriceProduct(nmId) {
   loadPriceWholesale(row, request);
   openModal(
     `<div class="price-product">
-    <div class="price-product-head">${row.photo ? `<img class="price-product-photo" src="${escapeHtml(row.photo)}" alt="">` : ''}<div><p class="eyebrow">Цена товара</p><h2>${escapeHtml(row.name)}</h2><p>${escapeHtml(row.vendorCode || '—')} · nmID ${row.nmId} · ${escapeHtml(row.category)} · ${escapeHtml(row.brand)}</p></div></div>
+    <div class="price-product-head">${row.photo ? `<img class="price-product-photo" src="${escapeHtml(row.photo)}" alt="">` : ''}<div><p class="eyebrow">Цена товара</p><h2>${escapeHtml(row.name)}</h2><p>${[row.vendorCode || '—', `nmID ${row.nmId}`, row.category, row.brand].filter(Boolean).map(escapeHtml).join(' · ')}</p></div></div>
     <div class="price-product-now" id="priceProductNow">${priceNowTiles(row)}</div>
     <section class="price-product-section"><div class="price-history-head"><h3>История цены</h3><div class="hourly-switch hidden" id="pricePeriod" role="group" aria-label="Период истории цены"></div></div><p class="sheet-hint" id="priceHistoryHint"></p><div id="priceHistoryBox"><p class="price-product-note">Загрузка истории…</p></div></section>
     <section class="price-product-section"><h3>Изменить цену</h3>${priceEditForm(row)}</section>

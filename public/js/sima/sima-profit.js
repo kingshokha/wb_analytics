@@ -599,17 +599,31 @@ async function uploadLenardi(input) {
   }
 }
 
-// «Цена WB» — окно товара из «Цен и скидок» (price-product.js): история цены и изменение. Окну нужен список цен
-// кабинета — если «Цены и скидки» ещё не загружались, сначала загружаем их.
+// «Цена WB» — окно товара из «Цен и скидок» (price-product.js): история цены и изменение. Окну нужна строка товара
+// из списка цен кабинета. Список приходит частями: цены всех товаров — за несколько секунд, а названия и фото — по мере
+// загрузки карточек (у большого кабинета — полминуты). Окно открывается, как только в списке появилась строка товара;
+// название, фото и предмет, которых в строке ещё нет, берутся из строки «Прибыли Сималенда».
 async function openSimaPrice(nmId) {
-  const cabinet = state.cabinet;
-  if (state.pricesKey !== cabinet || !state.prices || state.prices.partial) {
+  const cabinet = state.cabinet,
+    find = () => (state.pricesKey === cabinet ? (state.prices?.rows || []).find(row => String(row.nmId) === String(nmId)) : null);
+  let row = find();
+  if (!row) {
     toast('Загружаем цены кабинета…');
-    await loadPrices();
+    let done = false;
+    const loading = Promise.resolve(loadPrices()).finally(() => (done = true));
+    while (!(row = find()) && !done && state.cabinet === cabinet)
+      await Promise.race([loading, new Promise(resolve => setTimeout(resolve, 300))]);
     if (state.cabinet !== cabinet) return;
   }
-  if (!(state.prices?.rows || []).some(row => String(row.nmId) === String(nmId)))
-    return toast('Товара нет в «Ценах и скидках» — обновите раздел');
+  if (!row) return toast('Товара нет в «Ценах и скидках» — обновите раздел');
+  const sima = (simaProfit.data?.rows || []).find(item => String(item.nmId) === String(nmId));
+  if (sima) {
+    if (!row.photo && sima.photo) row.photo = sima.photo;
+    if (sima.name && row.name === `Товар ${row.nmId}`) row.name = sima.name;
+    if (sima.subject && row.category === 'Без категории') row.category = sima.subject;
+    // Бренда в строке Сималенда нет: пока карточка не пришла, «Без бренда» в окне был бы неправдой — не показываем.
+    if (row.brand === 'Без бренда' && state.prices?.partial) row.brand = '';
+  }
   openPriceProduct(nmId);
 }
 // Цену изменили в окне товара: строка сразу показывает новую цену со скидкой (WB применит её через несколько минут).
