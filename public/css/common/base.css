@@ -172,6 +172,10 @@
   background: #c9f27c;
   color: #24351a;
 }
+.stock-actions .danger {
+  background: var(--red);
+  color: white;
+}
 .stock-clear {
   background: #33423b;
   color: white;

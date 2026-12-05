@@ -20,6 +20,7 @@ const { glueRatings, productCards, productCardsChanged, productCardsStatus, refr
 const { cardPhoto, localPhoto, servePhoto } = require('./core/photos');
 const { forgetList } = require('./core/lists');
 const { addFbsStocks, copyFbsStocks, fbsStockProducts, fbsStocks, fbwStocks, updateFbsStocks } = require('./stocks/stocks');
+const { zeroTrashStocks } = require('./stocks/zero-stocks');
 const {
   PRICE_PRESETS_FILE,
   STOCK_PRESETS_FILE,
@@ -525,6 +526,10 @@ async function handleApi(req, res, url) {
     const body = await readJson(req, 5_000_000);
     if (!body.confirm) throw apiError(400, 'Подтвердите добавление остатков');
     return send(res, 200, await addFbsStocks(body));
+  }
+  // «Карточки товаров» → «Корзина» → «Обнулить остаток» (подтверждение проверяет zeroTrashStocks).
+  if (req.method === 'POST' && url.pathname === '/api/cards/trash/zero-stocks') {
+    return send(res, 200, await zeroTrashStocks(await readJson(req)));
   }
   if (req.method === 'POST' && url.pathname === '/api/fbs-stocks/copy') {
     const body = await readJson(req);
