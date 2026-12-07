@@ -18,8 +18,9 @@ const STATUS_ICON = { 4: '🆕', 7: '⏹', 9: '▶️', 11: '⏸' };
 const STAT_FIELDS = ['views', 'clicks', 'sum', 'atbs', 'orders', 'sum_price'];
 const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 
-function wbFetch(token, url, body) {
-  const options = { method: body ? 'post' : 'get', headers: { Authorization: token }, muteHttpExceptions: true };
+// method — необязательно: по умолчанию GET без тела и POST с телом (агент передаёт 'patch' для ставок).
+function wbFetch(token, url, body, method) {
+  const options = { method: method || (body ? 'post' : 'get'), headers: { Authorization: token }, muteHttpExceptions: true };
   if (body) {
     options.contentType = 'application/json';
     options.payload = JSON.stringify(body);
@@ -35,7 +36,8 @@ function wbFetch(token, url, body) {
       continue;
     }
     if (code === 401) throw new Error('WB: токен не подходит или истёк (401, ' + path + ')');
-    if (code === 403) throw new Error('WB: у токена нет доступа к «Продвижению» (403, ' + path + ')');
+    if (code === 403)
+      throw new Error('WB: у токена нет доступа (403, ' + path + '). Нужна категория «Продвижение», для действий агента — с правом записи. ' + text.slice(0, 150));
     if (code >= 400) throw new Error('WB ' + code + ' ' + path + ': ' + text.slice(0, 200));
     return text ? JSON.parse(text) : null;
   }
@@ -43,6 +45,7 @@ function wbFetch(token, url, body) {
 }
 
 // Отчёт по всем кабинетам: одно сообщение на кабинет, каждому получателю (по умолчанию — всем из TG_CHATS).
+// mode: yesterday / today / week (недельный — bot-weekly.gs).
 // Отчёт кабинета собирается один раз. Ошибка одного кабинета или одного получателя не мешает остальным.
 function sendReports(mode, source, recipients) {
   const token = botProps().getProperty('TG_TOKEN');
@@ -65,10 +68,10 @@ function sendReports(mode, source, recipients) {
   cabinets.forEach(function (cabinet) {
     let report = null;
     try {
-      report = buildReport(cabinet, mode);
+      report = mode === 'week' ? buildWeeklyReport(cabinet) : buildReport(cabinet, mode);
     } catch (error) {
       const failed = sendAll('⚠️ <b>' + escapeHtml(cabinet.name) + '</b>: не удалось собрать отчёт — ' + escapeHtml(error.message));
-      appendLog([new Date(), cabinet.name, mode === 'today' ? 'сегодня' : 'вчера', '', '', '', '', '', source, 'ошибка: ' + error.message + (failed.length ? '; не доставлено: ' + failed.join('; ') : '')]);
+      appendLog([new Date(), cabinet.name, { today: 'сегодня', week: 'неделя' }[mode] || 'вчера','', '', '', '', '', source, 'ошибка: ' + error.message + (failed.length ? '; не доставлено: ' + failed.join('; ') : '')]);
       return;
     }
     const failed = sendAll(report.text);
@@ -225,17 +228,29 @@ function loadCampaigns(token, from, to) {
 }
 
 // { id: { 'ГГГГ-ММ-ДД': метрики } } за период. Пачки по 50 кампаний, между запросами — 20,5 с (лимит WB).
-function loadStats(token, ids, from, to) {
+// nmStats (необязательно) заполняется статистикой по товарам: { nmId: { name, byCampaign: { id: { дата: метрики } } } } —
+// из days[].apps[].nms[] (поля те же: views, clicks, sum, atbs, orders, sum_price; плюс nmId и name).
+function loadStats(token, ids, from, to, nmStats) {
   const stats = {};
   for (let offset = 0; offset < ids.length; offset += 50) {
     if (offset) Utilities.sleep(20500);
     const chunk = ids.slice(offset, offset + 50);
     const data = wbFetch(token, ADV_API + '/adv/v3/fullstats?ids=' + chunk.join(',') + '&beginDate=' + from + '&endDate=' + to) || [];
     data.forEach(function (item) {
-      const byDate = (stats[String(item.advertId)] = stats[String(item.advertId)] || {});
+      const id = String(item.advertId);
+      const byDate = (stats[id] = stats[id] || {});
       (item.days || []).forEach(function (dayStat) {
         const date = String(dayStat.date || '').slice(0, 10);
         byDate[date] = addStats(byDate[date] || emptyStats(), dayStat);
+        if (!nmStats) return;
+        (dayStat.apps || []).forEach(function (app) {
+          (app.nms || []).forEach(function (nm) {
+            const product = (nmStats[nm.nmId] = nmStats[nm.nmId] || { name: '', byCampaign: {} });
+            if (nm.name) product.name = nm.name;
+            const days = (product.byCampaign[id] = product.byCampaign[id] || {});
+            days[date] = addStats(days[date] || emptyStats(), nm);
+          });
+        });
       });
     });
   }

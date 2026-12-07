@@ -24,10 +24,23 @@ function onOpen() {
     .addSeparator()
     .addItem('Отправить отчёт за вчера', 'menuReportYesterday')
     .addItem('Отправить отчёт за сегодня', 'menuReportToday')
+    .addItem('Отправить отчёт за прошлую неделю', 'menuReportWeek')
     .addSeparator()
     .addItem('Включить ежедневный отчёт (' + DAILY_HOUR + ':00)', 'enableDaily')
     .addItem('Выключить ежедневный отчёт', 'disableDaily')
+    .addItem('Включить недельный отчёт (пн, ' + DAILY_HOUR + ':00)', 'enableWeekly')
+    .addItem('Выключить недельный отчёт', 'disableWeekly')
     .addItem('Состояние', 'showStatus')
+    .addSeparator()
+    .addSubMenu(
+      SpreadsheetApp.getUi()
+        .createMenu('Агент по рекламе')
+        .addItem('Создать листы агента', 'menuAgentSheets')
+        .addItem('Загрузить закупку и сборку (текстом)', 'menuAgentImportCosts')
+        .addItem('Проверить сейчас (все правила)', 'menuAgentRun')
+        .addItem('Включить агента (каждый час)', 'menuAgentEnable')
+        .addItem('Выключить расписание агента', 'menuAgentDisable')
+    )
     .addToUi();
 }
 
@@ -299,6 +312,10 @@ function showStatus() {
     return trigger.getHandlerFunction() === 'dailyReport';
   });
   lines.push('Ежедневный отчёт: ' + (daily ? 'включён, около ' + DAILY_HOUR + ':00 (' + Session.getScriptTimeZone() + ')' : 'выключен'));
+  const weekly = ScriptApp.getProjectTriggers().some(function (trigger) {
+    return trigger.getHandlerFunction() === 'weeklyReport';
+  });
+  lines.push('Недельный отчёт: ' + (weekly ? 'включён, по понедельникам около ' + DAILY_HOUR + ':00' : 'выключен'));
   SpreadsheetApp.getUi().alert(lines.join('\n'));
 }
 

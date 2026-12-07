@@ -7,8 +7,9 @@
 
 const BTN_YESTERDAY = '📊 Отчёт за вчера';
 const BTN_TODAY = '📈 За сегодня';
+const BTN_WEEK = '📅 За неделю';
 const REPORT_KEYBOARD = {
-  keyboard: [[{ text: BTN_YESTERDAY }, { text: BTN_TODAY }]],
+  keyboard: [[{ text: BTN_YESTERDAY }, { text: BTN_TODAY }], [{ text: BTN_WEEK }]],
   resize_keyboard: true,
   is_persistent: true
 };
@@ -44,18 +45,25 @@ function webhookSecret(token) {
 // Webhook ставится при развёртывании (см. README) на адрес развёртывания веб-приложения. ScriptApp.getService().getUrl()
 // для этого не годится: проверено 06.12.2026 — он отдаёт другой адрес .../exec, на котором Telegram получает 404.
 // Здесь адрес берётся из текущего webhook, меняется только секрет (если сменился токен бота); очередь сообщений не сбрасывается.
+// callback_query — нажатия кнопок «Применить» / «Отклонить» под советами агента.
+const TG_UPDATES = ['message', 'callback_query'];
+const TG_COMMANDS = [
+  { command: 'report', description: 'Отчёт по рекламе за вчера' },
+  { command: 'today', description: 'Отчёт по рекламе за сегодня (на текущий момент)' },
+  { command: 'week', description: 'Отчёт за прошлую неделю и работа агента' },
+  { command: 'agent', description: 'Агент по рекламе: состояние' },
+  { command: 'agent_stop', description: 'Остановить агента' },
+  { command: 'agent_start', description: 'Включить агента' }
+];
+
 function setupWebhook(token) {
-  const current = telegram(token, 'getWebhookInfo', {}).url || '';
+  const info = telegram(token, 'getWebhookInfo', {});
+  const current = info.url || '';
   const base = current.split('?')[0];
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(base)) throw new Error('webhook не настроен — см. README бота, «Обновление кода»');
   const url = base + '?s=' + webhookSecret(token);
-  if (url !== current) telegram(token, 'setWebhook', { url: url, allowed_updates: ['message'] });
-  telegram(token, 'setMyCommands', {
-    commands: [
-      { command: 'report', description: 'Отчёт по рекламе за вчера' },
-      { command: 'today', description: 'Отчёт по рекламе за сегодня (на текущий момент)' }
-    ]
-  });
+  if (url !== current || String(info.allowed_updates || []) !== String(TG_UPDATES)) telegram(token, 'setWebhook', { url: url, allowed_updates: TG_UPDATES });
+  telegram(token, 'setMyCommands', { commands: TG_COMMANDS });
   return '';
 }
 
@@ -92,7 +100,9 @@ function sendText(token, chat, text) {
   });
 }
 
-function doGet() {
+// Служебный вход для настройки агента (bot-admin.gs) — только с секретом в параметре admin.
+function doGet(e) {
+  if (e && e.parameter && e.parameter.admin) return adminRequest(e);
   return ContentService.createTextOutput('ok');
 }
 
@@ -129,6 +139,14 @@ function firstTime(key) {
 }
 
 function handleUpdate(token, update) {
+  // Кнопки под советами агента — только от получателей.
+  const query = update.callback_query;
+  if (query) {
+    const from = query.message && query.message.chat ? String(query.message.chat.id) : '';
+    const member = getChats().filter(function (item) { return item.id === from; })[0];
+    if (!member) return telegram(token, 'answerCallbackQuery', { callback_query_id: query.id });
+    return handleAgentCallback(token, query, member);
+  }
   const message = update.message;
   if (!message || !message.chat || message.chat.type !== 'private') return;
   const props = botProps();
@@ -161,6 +179,8 @@ function handleUpdate(token, update) {
 
   if (command === '/report' || text === BTN_YESTERDAY) return reportFromChat(token, me, 'yesterday');
   if (command === '/today' || text === BTN_TODAY) return reportFromChat(token, me, 'today');
+  if (command === '/week' || text === BTN_WEEK) return reportFromChat(token, me, 'week');
+  if (command === '/agent' || command === '/agent_stop' || command === '/agent_start') return agentCommand(token, me, command);
   sendText(token, chat, helpText());
 }
 
@@ -173,8 +193,12 @@ function helpText() {
   return (
     'Кнопки внизу:\n' +
     '• <b>' + BTN_YESTERDAY + '</b> — полный отчёт за вчера (/report)\n' +
-    '• <b>' + BTN_TODAY + '</b> — сегодня на текущий момент (/today)\n\n' +
-    'Каждое утро в ' + DAILY_HOUR + ':00 отчёт за вчера приходит сам, если в таблице включён ежедневный отчёт.'
+    '• <b>' + BTN_TODAY + '</b> — сегодня на текущий момент (/today)\n' +
+    '• <b>' + BTN_WEEK + '</b> — прошлая неделя против позапрошлой и работа агента (/week)\n\n' +
+    'Каждое утро в ' + DAILY_HOUR + ':00 отчёт за вчера приходит сам, если в таблице включён ежедневный отчёт; по понедельникам — и недельный, если он включён.\n\n' +
+    'Агент по рекламе: /agent — состояние, /agent_stop — остановить, /agent_start — включить. ' +
+    'Его советы приходят с кнопками «Применить» и «Отклонить», всё, что он сделал сам, — отдельными сообщениями, ' +
+    'а через несколько дней после изменения — «📏 Итог изменения»: стало лучше или хуже.'
   );
 }
 

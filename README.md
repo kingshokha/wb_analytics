@@ -47,7 +47,8 @@ test/                     тесты (npm test)
 extension/                расширение Chrome «WB Pulse: цены для акций» (установка — extension/README.md)
 google-sheets/            скрипты Google Таблиц (clasp)
   sima-land/              отдельная таблица оптовых цен Сималенда
-  telegram-bot/           отдельная таблица Телеграм-бота: ежедневный отчёт по рекламе (google-sheets/telegram-bot/README.md)
+  telegram-bot/           отдельная таблица Телеграм-бота: дневной и недельный отчёты, агент по рекламе (google-sheets/telegram-bot/README.md)
+docs/ads-agent/           конспект справки WB Продвижения для агента по рекламе
 ```
 
 Скрипты страницы — обычные `<script>`, без сборки: общие имена берутся из файлов, подключённых раньше, поэтому порядок
