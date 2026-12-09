@@ -202,6 +202,10 @@ function buildReport(cabinet, mode) {
           .join('\n')
     );
 
+  // Изменения СПП по категориям с прошлого отчёта (bot-spp.gs) — только если они есть.
+  const spp = sppSection(cabinet, day);
+  if (spp) lines.push(spp);
+
   return { text: lines.join('\n\n'), totals: totals, spenders: spenders.length, day: day };
 }
 

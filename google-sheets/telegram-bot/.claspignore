@@ -2,6 +2,7 @@
 !bot-setup.gs
 !bot-telegram.gs
 !bot-report.gs
+!bot-spp.gs
 !bot-weekly.gs
 !bot-admin.gs
 !agent-settings.gs
