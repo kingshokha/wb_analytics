@@ -180,6 +180,10 @@
   background: #33423b;
   color: white;
 }
+/* Место внизу страницы под плавающую панель выбранных: иначе она закрывает последние строки таблицы и пагинацию. */
+.page.active:has(.stock-actions:not(.hidden)) {
+  padding-bottom: 96px;
+}
 .stock-modal-label {
   display: grid;
   gap: 7px;
@@ -207,6 +211,10 @@
   .stock-actions strong {
     width: 100%;
     text-align: center;
+  }
+  /* На телефоне панель выше (над нижним меню) и в две-три строки. */
+  .page.active:has(.stock-actions:not(.hidden)) {
+    padding-bottom: 200px;
   }
 }
 small,
