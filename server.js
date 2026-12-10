@@ -66,6 +66,7 @@ const { todoFields, todoNmId } = require('./server/todo/todo');
 const { itemRatingPeriods, normalizeItemRatings } = require('./server/ratings/ratings');
 const { itemReturnsPeriod, normalizeItemReturns, returnStatusGroup } = require('./server/returns/returns');
 const { handleApi, simaLand } = require('./server/routes');
+const { addTimeToErrors } = require('./server/core/log-time');
 
 const PUBLIC_DIR = path.join(ROOT, 'public');
 function serveStatic(req, res, url) {
@@ -91,12 +92,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
     else serveStatic(req, res, url);
   } catch (error) {
-    console.error(`[${new Date().toISOString()}] ${req.method} ${url.pathname}: ${error.message}`);
+    console.error(`${req.method} ${url.pathname}: ${error.message}`);
     send(res, error.status || 500, { error: error.message || 'Внутренняя ошибка', details: error.details });
   }
 });
 
-if (require.main === module)
+if (require.main === module) {
+  addTimeToErrors();
   server.listen(PORT, '127.0.0.1', () => {
     console.log(`WB Analytics: http://127.0.0.1:${PORT}`);
     // Копия Google Таблицы на компьютере: старая раскладка — по кабинетам, дозагрузка вскоре после запуска и дальше раз в час.
@@ -110,6 +112,7 @@ if (require.main === module)
     }
     simaLand.start();
   });
+}
 
 module.exports = {
   server,
