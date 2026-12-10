@@ -11,6 +11,7 @@
 // - start&id=<ID> — запустить кампанию на паузе, только из «Только кампании» (запись в WB);
 // - sheets — создать недостающие листы и параметры агента;
 // - check — «Проверить сейчас» (все правила);
+// - report&mode=today|yesterday|week — отправить отчёт всем получателям (из WB — только чтение);
 // - schedule&on=1|0 — включить или выключить ежечасный запуск агента.
 // Веб-приложение отвечает на GET перенаправлением на script.googleusercontent.com — клиент должен идти по нему (curl -L).
 
@@ -59,6 +60,13 @@ function adminAction(p) {
   if (action === 'campaign') return adminCampaign(String(p.id || '').trim(), String(p.field || ''), p.value);
   if (action === 'info') return adminInfo(String(p.id || '').trim());
   if (action === 'start') return adminStart(String(p.id || '').trim());
+  // Отчёт всем получателям, как из меню таблицы (из WB — только чтение).
+  if (action === 'report') {
+    const mode = String(p.mode || 'today');
+    if (['today', 'yesterday', 'week'].indexOf(mode) < 0) throw new Error('mode: today, yesterday или week');
+    sendReports(mode, ADMIN_WHO + ' (служебный вход)');
+    return 'отчёт отправлен: ' + mode;
+  }
   if (action === 'check') {
     adminLog('проверка агента', '', '');
     return runAgent(true, ADMIN_WHO);

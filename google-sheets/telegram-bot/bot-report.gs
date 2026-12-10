@@ -16,6 +16,7 @@
 const ADV_API = 'https://advert-api.wildberries.ru';
 const STATUS_ICON = { 4: '🆕', 7: '⏹', 9: '▶️', 11: '⏸' };
 const STAT_FIELDS = ['views', 'clicks', 'sum', 'atbs', 'orders', 'sum_price'];
+const MIN_SHOWN_SPEND = 50; // ₽: кампании с меньшим расходом за день в дневном отчёте не расписываются
 const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 
 // method — необязательно: по умолчанию GET без тела и POST с телом (агент передаёт 'patch' для ставок).
@@ -149,8 +150,17 @@ function buildReport(cabinet, mode) {
           ' на ' + rub(totals.sum_price) + ' · ДРР ' + percent(totals.sum, totals.sum_price)
       ].join('\n')
     );
-    lines.push('<b>Кампании с расходом (' + spenders.length + '):</b>');
-    spenders.forEach(function (row) {
+    // Кампании с расходом меньше MIN_SHOWN_SPEND не расписываются — только их число и сумма одной строкой (в итогах
+    // выше они учтены).
+    const shown = spenders.filter(function (row) {
+      return row.stat.sum >= MIN_SHOWN_SPEND;
+    });
+    const small = spenders.length - shown.length;
+    const smallSum = spenders.reduce(function (sum, row) {
+      return sum + (row.stat.sum < MIN_SHOWN_SPEND ? row.stat.sum : 0);
+    }, 0);
+    if (shown.length) lines.push('<b>Кампании с расходом от ' + rub(MIN_SHOWN_SPEND) + ' (' + shown.length + '):</b>');
+    shown.forEach(function (row) {
       const s = row.stat;
       lines.push(
         (STATUS_ICON[row.campaign.status] || '•') + ' <b>' + escapeHtml(row.campaign.name || 'Без названия') + '</b> · <code>' + row.id + '</code>\n' +
@@ -159,10 +169,14 @@ function buildReport(cabinet, mode) {
           (row.budget != null ? ' · бюджет ' + rub(row.budget) : '')
       );
     });
+    if (small)
+      lines.push(
+        '<i>Ещё ' + small + ' ' + pluralRu(small, ['кампания', 'кампании', 'кампаний']) + ' с расходом меньше ' + rub(MIN_SHOWN_SPEND) + ' — всего ' + rub(smallSum) + ', не показаны.</i>'
+      );
   }
 
   const noOrders = spenders.filter(function (row) {
-    return !row.stat.orders;
+    return !row.stat.orders && row.stat.sum >= MIN_SHOWN_SPEND;
   });
   if (noOrders.length)
     lines.push(
@@ -202,9 +216,10 @@ function buildReport(cabinet, mode) {
           .join('\n')
     );
 
-  // Изменения СПП по категориям с прошлого отчёта (bot-spp.gs) — только если они есть.
-  const spp = sppSection(cabinet, day);
-  if (spp) lines.push(spp);
+  // Заказы по категориям к предыдущему дню и изменения СПП с прошлого отчёта (bot-categories.gs, bot-spp.gs).
+  categorySections(cabinet, day, mode).forEach(function (section) {
+    lines.push(section);
+  });
 
   return { text: lines.join('\n\n'), totals: totals, spenders: spenders.length, day: day };
 }
@@ -302,6 +317,15 @@ function addDays(date, days) {
 function dayLabel(date) {
   const value = new Date(date + 'T00:00:00Z');
   return date.slice(8, 10) + '.' + date.slice(5, 7) + ', ' + WEEKDAYS[value.getUTCDay()];
+}
+
+// 1 кампания, 3 кампании, 5 кампаний: forms — [одна, две-четыре, пять].
+function pluralRu(n, forms) {
+  const tens = n % 100;
+  const ones = n % 10;
+  if (tens >= 11 && tens <= 14) return forms[2];
+  if (ones === 1) return forms[0];
+  return ones >= 2 && ones <= 4 ? forms[1] : forms[2];
 }
 
 function round2(value) {

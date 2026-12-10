@@ -1,36 +1,18 @@
 // --- Телеграм-бот WB: изменения СПП по категориям (предметам) с прошлого отчёта ---
-// Отдельного метода «СПП» у WB нет. Она есть в заказах: метод статистики «Заказы»
-// (https://dev.wildberries.ru/api/swagger/yaml/ru/12-reports.yaml, сверено 09.12.2026):
-// - GET https://statistics-api.wildberries.ru/api/v1/supplier/orders?dateFrom=ГГГГ-ММ-ДД&flag=1 — все заказы с датой
-//   заказа dateFrom (время по Москве). У заказа: subject — предмет, category — категория верхнего уровня, spp — скидка
-//   WB, %, date — дата и время заказа. Данные обновляются раз в 30 минут.
-// - Лимит на профиль продавца: 1 запрос в минуту (персональный, сервисный, базовый с секретом токен), базовый — 1 раз
-//   в 3 часа. Токену нужна категория «Статистика».
+// Отдельного метода «СПП» у WB нет. Она есть в заказах (spp — скидка WB, %): заказы загружает bot-categories.gs
+// (метод статистики «Заказы»), сюда приходят заказы дня отчёта.
 // СПП категории за день — самое частое значение spp в заказах предмета (при равенстве — у последнего заказа): у товаров
 // одного предмета СПП обычно одна, а частое значение не скачет от единичного заказа с другой ценой.
 // Прошлые значения хранятся в свойствах скрипта (SPP:<кабинет>) и обновляются при каждом отчёте за день — «изменения
 // с прошлого раза» считаются от последнего отчёта, в котором у категории были заказы.
 
-const STATS_API = 'https://statistics-api.wildberries.ru';
-
-// Раздел отчёта: '' — если изменений нет (или нет заказов за день).
-function sppSection(cabinet, day) {
-  let orders;
-  try {
-    orders = loadSppOrders(cabinet.token, day);
-  } catch (error) {
-    return '🏷 <b>СПП</b>: ' + escapeHtml(error.message);
-  }
+// Раздел отчёта по заказам дня: '' — если изменений нет (или заказов нет).
+function sppSection(cabinet, day, orders) {
   const current = sppBySubject(orders);
   const subjects = Object.keys(current);
   if (!subjects.length) return '';
-  const key = 'SPP:' + cabinet.name;
-  let saved = null;
-  try {
-    saved = JSON.parse(botProps().getProperty(key) || 'null');
-  } catch (error) {
-    saved = null;
-  }
+  const key = sppKey(cabinet);
+  const saved = sppSaved(cabinet);
   const before = (saved && saved.values) || {};
   const values = {};
   Object.keys(before).forEach(function (subject) {
@@ -48,34 +30,82 @@ function sppSection(cabinet, day) {
   return formatSppChanges(sppChanges(before, current));
 }
 
-function loadSppOrders(token, day) {
-  const url = STATS_API + '/api/v1/supplier/orders?dateFrom=' + day + '&flag=1';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = UrlFetchApp.fetch(url, { headers: { Authorization: token }, muteHttpExceptions: true });
-    const code = response.getResponseCode();
-    if (code === 200) {
-      const text = response.getContentText();
-      const data = text ? JSON.parse(text) : [];
-      return Array.isArray(data) ? data : [];
-    }
-    if (code === 401 || code === 403) throw new Error('нет данных — токену кабинета нужна категория «Статистика» (' + code + ')');
-    if (code === 429) {
-      const headers = response.getHeaders();
-      const wait = Number(headers['X-Ratelimit-Retry'] || headers['x-ratelimit-retry']) || 0;
-      // Лимит раз в минуту — подождём; базовый токен (раз в 3 часа) ждать нельзя.
-      if (!attempt && wait > 0 && wait <= 65) {
-        Utilities.sleep(wait * 1000 + 500);
-        continue;
-      }
-      throw new Error('WB ограничил запросы заказов (429) — СПП будет в следующем отчёте');
-    }
-    if (code >= 500 && !attempt) {
-      Utilities.sleep(5000);
-      continue;
-    }
-    throw new Error('заказы WB не загрузились (' + code + ')');
+function sppKey(cabinet) {
+  return 'SPP:' + cabinet.name;
+}
+
+function sppSaved(cabinet) {
+  try {
+    return JSON.parse(botProps().getProperty(sppKey(cabinet)) || 'null');
+  } catch (error) {
+    return null;
   }
-  throw new Error('заказы WB не загрузились');
+}
+
+// Проверка СПП по кнопке «🏷 СПП» или /spp — только тому, кто нажал: все категории с заказами сегодня (если сегодня
+// заказов ещё нет — вчера), со стрелками к последнему отчёту. Запомненные значения не меняет: изменения в утреннем
+// отчёте по-прежнему считаются от прошлого отчёта.
+function sppCheckText(cabinet) {
+  const today = moscowDate();
+  let day = today;
+  let orders;
+  try {
+    // Один запрос: заказы за вчера и сегодня.
+    const all = loadStatOrders(cabinet.token, addDays(today, -1));
+    orders = ordersOfDay(all, today);
+    if (!sppOrdersCount(orders)) {
+      day = addDays(today, -1);
+      orders = ordersOfDay(all, day);
+    }
+  } catch (error) {
+    return '🏷 <b>' + escapeHtml(cabinet.name) + '</b> — СПП: ' + escapeHtml(error.message);
+  }
+  const current = sppBySubject(orders);
+  const subjects = Object.keys(current);
+  const when =
+    day === today ? 'сегодня, ' + dayLabel(day) + ' (на ' + Utilities.formatDate(new Date(), 'Europe/Moscow', 'HH:mm') + ' МСК)' : 'вчера, ' + dayLabel(day);
+  const title = '🏷 <b>' + escapeHtml(cabinet.name) + '</b> — СПП по категориям, ' + when;
+  if (!subjects.length) return title + '\nЗаказов нет — СПП узнать не из чего.';
+  const saved = sppSaved(cabinet);
+  const before = (saved && saved.values) || {};
+  const changed = {};
+  sppChanges(before, current).forEach(function (item) {
+    changed[item.subject] = item;
+  });
+  const lines = subjects
+    .sort(function (a, b) {
+      return (changed[b] ? 1 : 0) - (changed[a] ? 1 : 0) || current[b] - current[a] || a.localeCompare(b, 'ru');
+    })
+    .map(function (subject) {
+      return changed[subject] ? formatSppLine(changed[subject]) : '• ' + escapeHtml(subject) + ': <b>' + sppPercent(current[subject]) + '</b>';
+    });
+  return (
+    title +
+    ' · заказов ' +
+    sppOrdersCount(orders) +
+    '\n' +
+    lines.join('\n') +
+    '\n\n' +
+    (saved ? 'Стрелки — изменение к последнему отчёту (' + dayLabel(saved.day) + ').' : 'Прошлых значений ещё нет — сравнение появится после отчёта.')
+  );
+}
+
+function sppOrdersCount(orders) {
+  return orders.filter(function (order) {
+    return order.subject && order.spp != null;
+  }).length;
+}
+
+function sendSppCheck(token, chat) {
+  telegram(token, 'sendMessage', { chat_id: chat.id, text: '⏳ Смотрю СПП в заказах WB…' });
+  getCabinets().forEach(function (cabinet, index) {
+    if (index) Utilities.sleep(1000);
+    try {
+      sendText(token, chat.id, sppCheckText(cabinet));
+    } catch (error) {
+      sendText(token, chat.id, '⚠️ ' + escapeHtml(cabinet.name) + ': ' + escapeHtml(error.message));
+    }
+  });
 }
 
 // { предмет: СПП, % } по заказам дня.
@@ -124,25 +154,22 @@ function sppChanges(before, current) {
 // Рост СПП — зелёная стрелка (покупатель видит цену ниже), снижение — красная.
 function formatSppChanges(changes) {
   if (!changes.length) return '';
+  return '🏷 <b>СПП по категориям</b> — изменения с прошлого отчёта:\n' + changes.map(formatSppLine).join('\n');
+}
+
+function formatSppLine(item) {
+  const diff = Math.round((item.after - item.before) * 10) / 10;
   return (
-    '🏷 <b>СПП по категориям</b> — изменения с прошлого отчёта:\n' +
-    changes
-      .map(function (item) {
-        const diff = Math.round((item.after - item.before) * 10) / 10;
-        return (
-          (diff > 0 ? '🟢⬆️ ' : '🔴⬇️ ') +
-          escapeHtml(item.subject) +
-          ': ' +
-          sppPercent(item.before) +
-          ' → <b>' +
-          sppPercent(item.after) +
-          '</b> (' +
-          (diff > 0 ? '+' : '−') +
-          decimal(Math.abs(diff), diff % 1 ? 1 : 0) +
-          ' п.п.)'
-        );
-      })
-      .join('\n')
+    (diff > 0 ? '🟢⬆️ ' : '🔴⬇️ ') +
+    escapeHtml(item.subject) +
+    ': ' +
+    sppPercent(item.before) +
+    ' → <b>' +
+    sppPercent(item.after) +
+    '</b> (' +
+    (diff > 0 ? '+' : '−') +
+    decimal(Math.abs(diff), diff % 1 ? 1 : 0) +
+    ' п.п.)'
   );
 }
 

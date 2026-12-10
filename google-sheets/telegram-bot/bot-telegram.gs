@@ -8,8 +8,9 @@
 const BTN_YESTERDAY = '📊 Отчёт за вчера';
 const BTN_TODAY = '📈 За сегодня';
 const BTN_WEEK = '📅 За неделю';
+const BTN_SPP = '🏷 СПП';
 const REPORT_KEYBOARD = {
-  keyboard: [[{ text: BTN_YESTERDAY }, { text: BTN_TODAY }], [{ text: BTN_WEEK }]],
+  keyboard: [[{ text: BTN_YESTERDAY }, { text: BTN_TODAY }], [{ text: BTN_WEEK }, { text: BTN_SPP }]],
   resize_keyboard: true,
   is_persistent: true
 };
@@ -51,6 +52,7 @@ const TG_COMMANDS = [
   { command: 'report', description: 'Отчёт по рекламе за вчера' },
   { command: 'today', description: 'Отчёт по рекламе за сегодня (на текущий момент)' },
   { command: 'week', description: 'Отчёт за прошлую неделю и работа агента' },
+  { command: 'spp', description: 'СПП по категориям сейчас' },
   { command: 'agent', description: 'Агент по рекламе: состояние' },
   { command: 'agent_stop', description: 'Остановить агента' },
   { command: 'agent_start', description: 'Включить агента' }
@@ -180,6 +182,7 @@ function handleUpdate(token, update) {
   if (command === '/report' || text === BTN_YESTERDAY) return reportFromChat(token, me, 'yesterday');
   if (command === '/today' || text === BTN_TODAY) return reportFromChat(token, me, 'today');
   if (command === '/week' || text === BTN_WEEK) return reportFromChat(token, me, 'week');
+  if (command === '/spp' || text === BTN_SPP) return sendSppCheck(token, me);
   if (command === '/agent' || command === '/agent_stop' || command === '/agent_start') return agentCommand(token, me, command);
   sendText(token, chat, helpText());
 }
@@ -194,7 +197,8 @@ function helpText() {
     'Кнопки внизу:\n' +
     '• <b>' + BTN_YESTERDAY + '</b> — полный отчёт за вчера (/report)\n' +
     '• <b>' + BTN_TODAY + '</b> — сегодня на текущий момент (/today)\n' +
-    '• <b>' + BTN_WEEK + '</b> — прошлая неделя против позапрошлой и работа агента (/week)\n\n' +
+    '• <b>' + BTN_WEEK + '</b> — прошлая неделя против позапрошлой и работа агента (/week)\n' +
+    '• <b>' + BTN_SPP + '</b> — СПП по категориям сейчас, со стрелками к прошлому отчёту (/spp)\n\n' +
     'Каждое утро в ' + DAILY_HOUR + ':00 отчёт за вчера приходит сам, если в таблице включён ежедневный отчёт; по понедельникам — и недельный, если он включён.\n\n' +
     'Агент по рекламе: /agent — состояние, /agent_stop — остановить, /agent_start — включить. ' +
     'Его советы приходят с кнопками «Применить» и «Отклонить», всё, что он сделал сам, — отдельными сообщениями, ' +
