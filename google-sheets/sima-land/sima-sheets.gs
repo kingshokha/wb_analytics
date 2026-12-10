@@ -52,7 +52,8 @@ function refreshFromMenu() { refreshSima(); showStatus(); }
 //   GET  ?key=…&articles=1 — артикулы с листа «Артикулы»: { sids, skipped, updatedAt } (updatedAt — последнее обновление);
 //   POST { key, sids, found: { артикул: { name, price, wholesale_price, balance, isEnough } }, failed: [артикулы], errors, skipped }
 //        — цены, которые сайт загрузил с Сималенда: записываются как обновление таблицы, ответ — { ok, result, changes };
-//   GET  ?key=…&sync=1&after=<ISO>&offset=0&limit=20000 — «История» для копии на компьютере (см. syncExport).
+//   GET  ?key=…&sync=1&after=<ISO>&offset=0&limit=20000 — «История» для копии на компьютере (см. syncExport);
+//   POST { key, action: 'removeArticles', sids: [артикулы] } — убрать эти артикулы с листа «Артикулы» (см. removeArticles).
 function doGet(e) {
   const params = (e && e.parameter) || {};
   if (!keyMatches(params.key)) return jsonOutput({ error: 'Неверный ключ доступа к таблице' });
@@ -66,7 +67,40 @@ function doPost(e) {
   let body = {};
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (error) { return jsonOutput({ error: 'Не удалось прочитать присланные цены' }); }
   if (!keyMatches(body.key)) return jsonOutput({ error: 'Неверный ключ доступа к таблице' });
-  try { return jsonOutput(applyPrices(body)); } catch (error) { return jsonOutput({ error: error.message }); }
+  try { return jsonOutput(body.action === 'removeArticles' ? removeArticles(body.sids) : applyPrices(body)); } catch (error) { return jsonOutput({ error: error.message }); }
+}
+// Убирает с листа «Артикулы» строки с этими артикулами (столбец A) — вместе с заметками. Остальные строки сдвигаются
+// вверх без пропусков, их значения, формулы, цвет заливки и шрифта сохраняются. Удалённые строки (все столбцы)
+// возвращаются в ответе — для копии. Лист переписывается одним блоком: удаление тысяч строк по одной не успело бы
+// за 6 минут работы веб-приложения. Одновременно с обновлением цен не выполняется (общая блокировка).
+function removeArticles(list) {
+  const remove = {};
+  (list || []).forEach(function (sid) { if (/^\d{1,12}$/.test(String(sid))) remove[String(Number(sid))] = true; });
+  if (!Object.keys(remove).length) throw new Error('Не передано ни одного артикула');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('Таблица занята обновлением цен — попробуйте позже');
+  try {
+    const target = articlesSheet(SpreadsheetApp.getActive()), last = target.getLastRow(), width = Math.max(1, target.getLastColumn());
+    if (last < 2) return { ok: true, removed: [], kept: 0 };
+    const range = target.getRange(2, 1, last - 1, width);
+    const values = range.getValues(), formulas = range.getFormulas(), backgrounds = range.getBackgrounds(), colors = range.getFontColors();
+    const kept = { values: [], backgrounds: [], colors: [] }, removed = [];
+    values.forEach(function (row, index) {
+      const sid = String(row[0] === null || row[0] === undefined ? '' : row[0]).replace(/\s/g, '');
+      if (/^\d{1,12}$/.test(sid) && remove[String(Number(sid))]) { removed.push(row); return; }
+      kept.values.push(row.map(function (value, column) { return formulas[index][column] || value; }));
+      kept.backgrounds.push(backgrounds[index]);
+      kept.colors.push(colors[index]);
+    });
+    if (removed.length) {
+      range.clearContent().setBackground(null).setFontColor(null);
+      if (kept.values.length) {
+        const block = target.getRange(2, 1, kept.values.length, width);
+        block.setValues(kept.values).setBackgrounds(kept.backgrounds).setFontColors(kept.colors);
+      }
+    }
+    return { ok: true, removed: removed, kept: kept.values.length };
+  } finally { lock.releaseLock(); }
 }
 function keyMatches(value) { const key = PropertiesService.getScriptProperties().getProperty('SIMA_SITE_KEY'); return Boolean(key) && value === key; }
 // Выгрузка «Истории» для копии на компьютере: строки не старше after (включительно — строки одного обновления
