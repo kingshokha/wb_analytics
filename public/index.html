@@ -437,7 +437,15 @@
               <table class="stock-table">
                 <thead>
                   <tr>
-                    <th class="check-col"><input type="checkbox" id="stockSelectAll" aria-label="Выбрать все товары" /></th>
+                    <th class="check-col select-all-col">
+                      <input type="checkbox" id="stockSelectAll" aria-label="Выбрать товары на странице" /><button
+                        type="button"
+                        class="select-all-pages hidden"
+                        id="stockSelectAllPages"
+                      >
+                        Выбрать все
+                      </button>
+                    </th>
                     <th data-stock-sort="name">Товар ↕</th>
                     <th data-stock-sort="vendorCode" title="Артикул продавца">Арт. продавца ↕</th>
                     <th data-stock-sort="nmId" title="Артикул WB">Арт. WB ↕</th>

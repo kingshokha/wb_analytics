@@ -312,6 +312,16 @@ function renderStocks() {
   $('#stockCount').textContent = `${filtered.length} из ${rows.length} позиций${progressNote(state.stocks)}`;
   $('#emptyStocks').classList.toggle('hidden', filtered.length > 0);
   $('#stockSelectAll').checked = pageRows.length > 0 && pageRows.every(row => state.stockSelected.has(stockRowKey(row)));
+  // Галочка в шапке выбирает товары страницы; если отобранных товаров больше, рядом — «Выбрать все» (все страницы).
+  const notSelected = filtered.filter(row => !state.stockSelected.has(stockRowKey(row))).length,
+    allPages = $('#stockSelectAllPages');
+  allPages.classList.toggle('hidden', !$('#stockSelectAll').checked || !notSelected);
+  allPages.textContent = `Выбрать все: ${fmtNum(filtered.length)}`;
+  allPages.title = 'Выбрать все отобранные товары на всех страницах';
+  allPages.onclick = () => {
+    filtered.forEach(row => state.stockSelected.add(stockRowKey(row)));
+    renderStocks();
+  };
   $('#stocksBody').innerHTML = pageRows
     .map(
       row =>

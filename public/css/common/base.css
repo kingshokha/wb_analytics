@@ -137,6 +137,31 @@
   accent-color: var(--purple);
   cursor: pointer;
 }
+/* «Выбрать все» рядом с галочкой страницы: колонка галочек узкая, поэтому кнопка лежит поверх начала соседней ячейки. */
+.select-all-col {
+  position: relative;
+}
+.select-all-pages {
+  position: absolute;
+  z-index: 2;
+  left: 36px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 10px;
+  border: 1px solid var(--purple);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--purple);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+.select-all-pages:hover {
+  background: #eeeafd;
+}
 .stock-actions {
   position: fixed;
   z-index: 20;
