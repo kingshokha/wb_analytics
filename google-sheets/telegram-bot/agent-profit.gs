@@ -136,6 +136,18 @@ function menuAgentImportCosts() {
   if (!text) return;
   const costs = parseCosts(text);
   if (!costs.length) return ui.alert('Не нашёл ни одной строки вида «артикул - закупка - сборка».');
+  const plan = planCosts(costs);
+  if (plan.changes.length) {
+    const answer = ui.alert('Закупка и сборка', 'Найдено строк: ' + costs.length + '. У ' + plan.changes.length + ' товаров на листе закупка или сборка изменятся, новых товаров: ' + plan.fresh.length + '. Продолжить?', ui.ButtonSet.YES_NO);
+    if (answer !== ui.Button.YES) return;
+  }
+  applyCosts(plan);
+  ui.alert('Готово: изменено ' + plan.changes.length + ', добавлено ' + plan.fresh.length + '. Допустимый ДРР посчитается при следующей ежедневной проверке агента (или «Проверить сейчас»).');
+}
+
+// Что изменит загрузка закупки: changes — товары листа с другой закупкой или сборкой (before — прежние значения),
+// fresh — новые товары (повторы в тексте — один раз). Лист не меняет.
+function planCosts(costs) {
   const sheet = agentBook().getSheetByName(AGENT_PRODUCTS_SHEET);
   const width = AGENT_PRODUCT_HEADERS.length;
   const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues() : [];
@@ -143,23 +155,29 @@ function menuAgentImportCosts() {
   rows.forEach(function (row, i) {
     if (row[1] !== '') index[String(row[1]).trim()] = i;
   });
-  const changes = costs.filter(function (item) {
-    const at = index[item.nm];
-    return at != null && (numberOrNull(rows[at][3]) !== (item.cost || null) || (numberOrNull(rows[at][4]) || 0) !== item.assembly);
-  });
+  const changes = costs
+    .filter(function (item) {
+      const at = index[item.nm];
+      return at != null && (numberOrNull(rows[at][3]) !== (item.cost || null) || (numberOrNull(rows[at][4]) || 0) !== item.assembly);
+    })
+    .map(function (item) {
+      const row = rows[index[item.nm]];
+      return { nm: item.nm, cost: item.cost, assembly: item.assembly, row: index[item.nm] + 2, before: [row[3], row[4]] };
+    });
   const fresh = costs.filter(function (item, i) {
     return index[item.nm] == null && costs.map(function (c) { return c.nm; }).indexOf(item.nm) === i;
   });
-  if (changes.length) {
-    const answer = ui.alert('Закупка и сборка', 'Найдено строк: ' + costs.length + '. У ' + changes.length + ' товаров на листе закупка или сборка изменятся, новых товаров: ' + fresh.length + '. Продолжить?', ui.ButtonSet.YES_NO);
-    if (answer !== ui.Button.YES) return;
-  }
-  changes.forEach(function (item) {
-    sheet.getRange(index[item.nm] + 2, 4, 1, 2).setValues([[item.cost, item.assembly]]);
+  return { sheet: sheet, changes: changes, fresh: fresh };
+}
+
+// Записывает план: существующим товарам — только закупку и сборку, новые — в конец листа. Строки не удаляются.
+function applyCosts(plan) {
+  const sheet = plan.sheet;
+  plan.changes.forEach(function (item) {
+    sheet.getRange(item.row, 4, 1, 2).setValues([[item.cost, item.assembly]]);
   });
-  if (fresh.length)
-    sheet.getRange(sheet.getLastRow() + 1, 1, fresh.length, width).setValues(
-      fresh.map(function (item) { return ['', Number(item.nm), '', item.cost, item.assembly, '', '', '', '', '', '']; })
+  if (plan.fresh.length)
+    sheet.getRange(sheet.getLastRow() + 1, 1, plan.fresh.length, AGENT_PRODUCT_HEADERS.length).setValues(
+      plan.fresh.map(function (item) { return ['', Number(item.nm), '', item.cost, item.assembly, '', '', '', '', '', '']; })
     );
-  ui.alert('Готово: изменено ' + changes.length + ', добавлено ' + fresh.length + '. Допустимый ДРР посчитается при следующей ежедневной проверке агента (или «Проверить сейчас»).');
 }

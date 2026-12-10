@@ -28,11 +28,14 @@ const CATEGORY_LINES = 20; // строк категорий в разделе з
 const MOSCOW_OFFSET = 3 * 3600 * 1000; // Москва — UTC+3 без перехода на летнее время
 
 // Разделы отчёта: заказы по категориям к предыдущему дню и изменения СПП. За сегодня предыдущий день берётся до того же
-// времени, что и сейчас, — иначе неполный день сравнивался бы с полным.
-function categorySections(cabinet, day, mode) {
+// времени, что и сейчас, — иначе неполный день сравнивался бы с полным. adByNm (не null — в отчёте за вчера) — расход на
+// рекламу за день по товарам: тогда последним разделом идёт чистая прибыль (bot-profit.gs) по той же ленте заказов —
+// второй раз ленту не запрашиваем (лимит — 1 запрос в минуту).
+function categorySections(cabinet, day, mode, adByNm) {
   const sections = [];
   let stat = null;
   let statError = '';
+  let feed = null;
   try {
     stat = loadStatOrders(cabinet.token, addDays(day, -1));
   } catch (error) {
@@ -40,7 +43,7 @@ function categorySections(cabinet, day, mode) {
   }
   const subjects = subjectsOf(cabinet, stat || []);
   try {
-    const feed = loadOrderFeed(cabinet.token, addDays(day, -1));
+    feed = loadOrderFeed(cabinet.token, addDays(day, -1));
     addMissingSubjects(cabinet, subjects, feed, day);
     const current = feedOfDay(feed, day);
     let previous = feedOfDay(feed, addDays(day, -1));
@@ -55,6 +58,13 @@ function categorySections(cabinet, day, mode) {
     sections.push('📦 <b>Заказы по категориям</b>: ' + escapeHtml(error.message));
   }
   sections.push(stat ? sppSection(cabinet, day, ordersOfDay(stat, day)) : '🏷 <b>СПП</b>: ' + escapeHtml(statError));
+  if (adByNm) {
+    try {
+      sections.push(profitSection(cabinet, day, feed, subjects, adByNm));
+    } catch (error) {
+      sections.push('💰 <b>Чистая прибыль</b>: не посчитана — ' + escapeHtml(error.message));
+    }
+  }
   return sections.filter(Boolean);
 }
 

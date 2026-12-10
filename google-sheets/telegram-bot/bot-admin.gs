@@ -12,6 +12,7 @@
 // - sheets — создать недостающие листы и параметры агента;
 // - check — «Проверить сейчас» (все правила);
 // - report&mode=today|yesterday|week — отправить отчёт всем получателям (из WB — только чтение);
+// - costs&text=<строки Закуп.txt>[&apply=1] — закупка и сборка на лист «Агент — товары» (без apply — только что изменится);
 // - schedule&on=1|0 — включить или выключить ежечасный запуск агента.
 // Веб-приложение отвечает на GET перенаправлением на script.googleusercontent.com — клиент должен идти по нему (curl -L).
 
@@ -67,6 +68,7 @@ function adminAction(p) {
     sendReports(mode, ADMIN_WHO + ' (служебный вход)');
     return 'отчёт отправлен: ' + mode;
   }
+  if (action === 'costs') return adminCosts(String(p.text || ''), String(p.apply) === '1');
   if (action === 'check') {
     adminLog('проверка агента', '', '');
     return runAgent(true, ADMIN_WHO);
@@ -167,6 +169,29 @@ function adminStart(id) {
   appendAgentLog([new Date(), cabinet.name, (advert.settings.name || '') + ' (' + id + ')', 'Запуск', 'Запустить кампанию', STATUS_NAMES[advert.status], status, '', 'выполнено', ADMIN_WHO, 'по просьбе пользователя', '']);
   agentBroadcast('▶️ <b>' + escapeHtml(cabinet.name) + '</b>: кампания <b>' + escapeHtml(advert.settings.name || '') + '</b> · <code>' + id + '</code> запущена (Claude, по вашей просьбе). Статус в WB: ' + status + '.');
   return { id: id, before: STATUS_NAMES[advert.status], after: status };
+}
+
+// Закупка и сборка на лист «Агент — товары» — как меню «Загрузить закупку и сборку (текстом)»: text — строки
+// «артикул - закупка - сборка» (Закуп.txt; длинный файл — частями, адрес GET не резиновый). Без apply=1 — только
+// показывает, что изменится; с apply=1 — записывает и пишет в журнал агента.
+function adminCosts(text, apply) {
+  const costs = parseCosts(text);
+  if (!costs.length) throw new Error('нет строк вида «артикул - закупка - сборка»');
+  ensureAgentSheets();
+  const plan = planCosts(costs);
+  const result = {
+    lines: costs.length,
+    added: plan.fresh.length,
+    changed: plan.changes.map(function (item) {
+      return { nm: item.nm, before: item.before, after: [item.cost, item.assembly] };
+    }),
+    applied: apply
+  };
+  if (!apply) return result;
+  applyCosts(plan);
+  if (plan.fresh.length || plan.changes.length)
+    adminLog('лист «' + AGENT_PRODUCTS_SHEET + '»: закупка и сборка', plan.changes.length ? 'изменено ' + plan.changes.length : '', 'добавлено ' + plan.fresh.length + (plan.changes.length ? ', изменено ' + plan.changes.length : ''));
+  return result;
 }
 
 function adminLog(what, before, after) {

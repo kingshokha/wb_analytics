@@ -101,7 +101,8 @@ function buildReport(cabinet, mode) {
 
   const campaigns = loadCampaigns(cabinet.token, from, day);
   const ids = Object.keys(campaigns);
-  const stats = loadStats(cabinet.token, ids, from, day);
+  const nmStats = {};
+  const stats = loadStats(cabinet.token, ids, from, day, nmStats);
   const budgets = loadBudgets(
     cabinet.token,
     ids.filter(function (id) {
@@ -216,8 +217,17 @@ function buildReport(cabinet, mode) {
           .join('\n')
     );
 
-  // Заказы по категориям к предыдущему дню и изменения СПП с прошлого отчёта (bot-categories.gs, bot-spp.gs).
-  categorySections(cabinet, day, mode).forEach(function (section) {
+  // Заказы по категориям к предыдущему дню, изменения СПП с прошлого отчёта и — в отчёте за вчера — чистая прибыль
+  // (bot-categories.gs, bot-spp.gs, bot-profit.gs). Для прибыли — расход на рекламу за день по товарам.
+  const adByNm = {};
+  Object.keys(nmStats).forEach(function (nmId) {
+    const byCampaign = nmStats[nmId].byCampaign;
+    Object.keys(byCampaign).forEach(function (id) {
+      const spend = byCampaign[id][day] ? byCampaign[id][day].sum : 0;
+      if (spend) adByNm[nmId] = (adByNm[nmId] || 0) + spend;
+    });
+  });
+  categorySections(cabinet, day, mode, mode === 'today' ? null : adByNm).forEach(function (section) {
     lines.push(section);
   });
 
