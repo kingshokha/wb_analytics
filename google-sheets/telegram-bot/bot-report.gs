@@ -121,7 +121,7 @@ function buildReport(cabinet, mode) {
     });
     addStats(totals, current);
     addStats(week, weekSum);
-    return { id: id, campaign: campaigns[id], stat: current, avgSpend: weekSum.sum / 7, budget: budgets[id] };
+    return { id: id, campaign: campaigns[id], stat: current, budget: budgets[id] };
   });
 
   const spenders = rows
@@ -151,16 +151,10 @@ function buildReport(cabinet, mode) {
           ' на ' + rub(totals.sum_price) + ' · ДРР ' + percent(totals.sum, totals.sum_price)
       ].join('\n')
     );
-    // Кампании с расходом меньше MIN_SHOWN_SPEND не расписываются — только их число и сумма одной строкой (в итогах
-    // выше они учтены).
+    // Кампании с расходом меньше MIN_SHOWN_SPEND не показываются (в итогах выше они учтены).
     const shown = spenders.filter(function (row) {
       return row.stat.sum >= MIN_SHOWN_SPEND;
     });
-    const small = spenders.length - shown.length;
-    const smallSum = spenders.reduce(function (sum, row) {
-      return sum + (row.stat.sum < MIN_SHOWN_SPEND ? row.stat.sum : 0);
-    }, 0);
-    if (shown.length) lines.push('<b>Кампании с расходом от ' + rub(MIN_SHOWN_SPEND) + ' (' + shown.length + '):</b>');
     shown.forEach(function (row) {
       const s = row.stat;
       lines.push(
@@ -170,10 +164,6 @@ function buildReport(cabinet, mode) {
           (row.budget != null ? ' · бюджет ' + rub(row.budget) : '')
       );
     });
-    if (small)
-      lines.push(
-        '<i>Ещё ' + small + ' ' + pluralRu(small, ['кампания', 'кампании', 'кампаний']) + ' с расходом меньше ' + rub(MIN_SHOWN_SPEND) + ' — всего ' + rub(smallSum) + ', не показаны.</i>'
-      );
   }
 
   const noOrders = spenders.filter(function (row) {
@@ -185,34 +175,6 @@ function buildReport(cabinet, mode) {
         noOrders
           .map(function (row) {
             return '• ' + escapeHtml(row.campaign.name || row.id) + ' — ' + rub(row.stat.sum);
-          })
-          .join('\n')
-    );
-
-  // Бюджет на исходе: активная кампания, остатка меньше чем на день по среднему расходу за 7 дней.
-  const low = rows.filter(function (row) {
-    return row.campaign.status === 9 && row.budget != null && row.avgSpend >= 1 && row.budget < row.avgSpend;
-  });
-  if (low.length)
-    lines.push(
-      '💰 <b>Бюджет на исходе:</b>\n' +
-        low
-          .map(function (row) {
-            return '• ' + escapeHtml(row.campaign.name || row.id) + ' — ' + rub(row.budget) + ' (расход ~' + rub(row.avgSpend) + ' в день)';
-          })
-          .join('\n')
-    );
-
-  // На паузе с нулевым бюджетом, хотя за неделю тратили: так WB останавливает кампанию, когда бюджет кончился.
-  const stopped = rows.filter(function (row) {
-    return row.campaign.status === 11 && row.budget === 0 && (row.avgSpend >= 1 || row.stat.sum >= 1);
-  });
-  if (stopped.length)
-    lines.push(
-      '⏸ <b>На паузе, бюджет 0 ₽</b> (тратили за последнюю неделю):\n' +
-        stopped
-          .map(function (row) {
-            return '• ' + escapeHtml(row.campaign.name || row.id) + ' · <code>' + row.id + '</code>';
           })
           .join('\n')
     );

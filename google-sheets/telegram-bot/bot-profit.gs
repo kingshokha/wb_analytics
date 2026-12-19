@@ -447,13 +447,22 @@ function signedRub(value) {
 }
 
 function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) {
-  const lines = [title + ' — оценка'];
+  const lines = [title];
   const costLine = function (total) {
     return (
       'минус: логистика ' + rub(total.logistics) + (total.fees >= 1 ? ' · платы WB ' + rub(total.fees) : '') + ' · налог ' + rub(total.tax) + ' · закупка ' + rub(total.cost) +
       (total.assembly ? ' · сборка ' + rub(total.assembly) : '') + (adWith ? ' · реклама ' + rub(adWith) : '')
     );
   };
+  // Сначала заказы дня, потом выкупы.
+  if (!ordered) lines.push('📦 <b>По заказам</b>: лента заказов не загрузилась — см. «Заказы по категориям».');
+  else if (ordered.count) {
+    lines.push(
+      '📦 <b>По заказам: ' + signedRub(ordered.profit - adWith) + '</b>\n' +
+        'заказано ' + num(ordered.count) + ' шт. на ' + rub(ordered.revenue) + ' · к перечислению ~' + rub(ordered.pay) + '\n' +
+        costLine(ordered)
+    );
+  } else lines.push('📦 <b>По заказам</b>: заказов товаров с закупкой не было.');
   if (buyouts.count || returns.count) {
     const profit = buyouts.profit + returns.effect - adWith;
     lines.push(
@@ -465,18 +474,10 @@ function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) 
           : '')
     );
   } else lines.push('🛍 <b>По выкупам</b>: выкупов товаров с закупкой не было.');
-  if (!ordered) lines.push('📦 <b>По заказам</b>: лента заказов не загрузилась — см. «Заказы по категориям».');
-  else if (ordered.count) {
-    lines.push(
-      '📦 <b>По заказам</b> (если всё выкупят): <b>' + signedRub(ordered.profit - adWith) + '</b>\n' +
-        'заказано ' + num(ordered.count) + ' шт. на ' + rub(ordered.revenue) + ' · к перечислению ~' + rub(ordered.pay) + '\n' +
-        costLine(ordered)
-    );
-  } else lines.push('📦 <b>По заказам</b>: заказов товаров с закупкой не было.');
 
   const without = [];
-  if (buyouts.noCost.count) without.push('выкупы ' + num(buyouts.noCost.count) + ' шт. на ' + rub(buyouts.noCost.revenue));
   if (ordered && ordered.noCost.count) without.push('заказы ' + num(ordered.noCost.count) + ' шт. на ' + rub(ordered.noCost.revenue));
+  if (buyouts.noCost.count) without.push('выкупы ' + num(buyouts.noCost.count) + ' шт. на ' + rub(buyouts.noCost.revenue));
   if (returns.noCost) without.push('возвраты ' + num(returns.noCost) + ' шт.');
   if (adWithout >= 1) without.push('реклама ' + rub(adWithout));
   if (without.length) lines.push('⚠️ Без закупки, в прибыль не вошли: ' + without.join(', ') + '. Закупка — лист «Агент — товары».');

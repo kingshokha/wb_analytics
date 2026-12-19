@@ -96,16 +96,21 @@ function sppOrdersCount(orders) {
   }).length;
 }
 
+// Сообщение «⏳ Смотрю СПП…» удаляется, когда ответы по всем кабинетам отправлены.
 function sendSppCheck(token, chat) {
-  telegram(token, 'sendMessage', { chat_id: chat.id, text: '⏳ Смотрю СПП в заказах WB…' });
-  getCabinets().forEach(function (cabinet, index) {
-    if (index) Utilities.sleep(1000);
-    try {
-      sendText(token, chat.id, sppCheckText(cabinet));
-    } catch (error) {
-      sendText(token, chat.id, '⚠️ ' + escapeHtml(cabinet.name) + ': ' + escapeHtml(error.message));
-    }
-  });
+  const waiting = sendWaiting(token, chat.id, '⏳ Смотрю СПП в заказах WB…');
+  try {
+    getCabinets().forEach(function (cabinet, index) {
+      if (index) Utilities.sleep(1000);
+      try {
+        sendText(token, chat.id, sppCheckText(cabinet));
+      } catch (error) {
+        sendText(token, chat.id, '⚠️ ' + escapeHtml(cabinet.name) + ': ' + escapeHtml(error.message));
+      }
+    });
+  } finally {
+    deleteWaiting(token, chat.id, waiting);
+  }
 }
 
 // { предмет: СПП, % } по заказам дня.

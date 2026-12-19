@@ -206,12 +206,35 @@ function helpText() {
   );
 }
 
-// Отчёт по кнопке приходит только тому, кто нажал.
+// Отчёт по кнопке приходит только тому, кто нажал. Сообщение «⏳ Собираю отчёт…» удаляется, когда ответ отправлен.
 function reportFromChat(token, chat, mode) {
-  telegram(token, 'sendMessage', { chat_id: chat.id, text: '⏳ Собираю отчёт… WB отдаёт статистику не чаще раза в 20 секунд, это займёт до минуты.' });
+  const waiting = sendWaiting(token, chat.id, '⏳ Собираю отчёт… WB отдаёт статистику не чаще раза в 20 секунд, это займёт до минуты.');
   try {
     sendReports(mode, 'Telegram: ' + chat.name, [chat]);
   } catch (error) {
     sendText(token, chat.id, '⚠️ ' + escapeHtml(error.message));
+  } finally {
+    deleteWaiting(token, chat.id, waiting);
+  }
+}
+
+// Сообщение ожидания «⏳ …». Возвращает его id, чтобы потом удалить; null — не отправилось (ответу это не мешает).
+function sendWaiting(token, chat, text) {
+  try {
+    const message = telegram(token, 'sendMessage', { chat_id: chat, text: text });
+    return (message && message.message_id) || null;
+  } catch (error) {
+    console.log('Сообщение ожидания: ' + error.message);
+    return null;
+  }
+}
+
+// Убрать сообщение ожидания (Telegram даёт боту удалять свои сообщения в личном чате в течение 48 часов).
+function deleteWaiting(token, chat, messageId) {
+  if (!messageId) return;
+  try {
+    telegram(token, 'deleteMessage', { chat_id: chat, message_id: messageId });
+  } catch (error) {
+    console.log('Удаление сообщения ожидания: ' + error.message);
   }
 }
