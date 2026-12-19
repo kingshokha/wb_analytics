@@ -11,8 +11,9 @@
 // считает forPay; forPay — к перечислению продавцу, то есть уже без комиссии WB и эквайринга. WB пишет, что данные
 // предварительные, точные — в детализации отчёта реализации, а priceWithDisc и forPay могут быть 0 до суток. Тогда
 // к перечислению оценивается долей, как у заказов (ниже).
-//   Прибыль выкупа = к перечислению − логистика − налог − закупка − сборка.
-//   Возврат (R…): деньги уходят обратно, товар возвращается — к прибыли −(к перечислению − налог − закупка).
+//   Прибыль выкупа = к перечислению − логистика − платы WB − налог − закупка − сборка.
+//   Возврат (R…): деньги уходят обратно, товар возвращается, WB берёт обратную доставку —
+//   к прибыли −(к перечислению − налог − закупка + обратная доставка).
 //
 // По заказам — заказы дня из «Ленты заказов» (её загружает bot-categories.gs), без отменённых. Цена — sellerPrice (цена
 // со скидкой продавца), склад — isMp (true — склад продавца, FBS). Это прогноз «если всё выкупят»: к перечислению =
@@ -25,8 +26,10 @@
 // boxDeliveryMarketplaceBase / …Liter / …CoefExpr — FBS. Числа строками с запятой («78,2»), «-» — тарифа нет;
 // коэффициент уже учтён в ₽. 60 запросов в минуту. FBS — тариф «Свой склад РФ», как на сайте (server/sima/sima-profit.js);
 // FBW — тариф склада продажи, иначе «Склад WB РФ». Товары до литра — ступени SMALL_LITERS × коэффициент склада.
-// Не учтены: индекс локализации, обратная логистика невыкупов, хранение, приёмка, штрафы.
-// Объём — по габаритам карточки: POST https://content-api.wildberries.ru/content/v2/get/cards/list { settings: { cursor:
+// Возврат — ещё и обратная доставка: тариф без коэффициента склада (как «От клиента при возврате» в отчётах реализации).
+// Платы WB за единицу: обработка FBS 10 ₽ и возмещение издержек по перемещению — среднее по отчётам (bot-profit-wb.gs).
+// Не учтены: индекс локализации, логистика невыкупов в «По заказам», хранение, приёмка, штрафы.
+// Объём — сначала объём WB по отчётам реализации (bot-profit-wb.gs), иначе по габаритам карточки: POST https://content-api.wildberries.ru/content/v2/get/cards/list { settings: { cursor:
 // { limit }, filter: { textSearch: артикул WB, withPhoto: -1 } } } → cards[]: nmID, dimensions { length, width, height }
 // в см (02-items.yaml, сверено 11.12.2026: textSearch — поиск по артикулу продавца, артикулу WB и баркоду). 80 запросов
 // в минуту, интервал 750 мс, категория «Контент». Объёмы запоминаются на листе «Прибыль — габариты». За один отчёт
@@ -37,7 +40,8 @@
 // Реклама — расход дня по товарам из статистики кампаний (fullstats, days[].apps[].nms[].sum), только товаров с закупкой.
 
 const PROFIT_SIZES_SHEET = 'Прибыль — габариты';
-const PROFIT_SIZES_HEADERS = ['Артикул WB', 'Кабинет', 'Объём, л', 'Длина, см', 'Ширина, см', 'Высота, см', 'Обновлено'];
+// Первые 7 столбцов — по карточке, остальные — по отчётам реализации WB (bot-profit-wb.gs).
+const PROFIT_SIZES_HEADERS = ['Артикул WB', 'Кабинет', 'Объём, л', 'Длина, см', 'Ширина, см', 'Высота, см', 'Обновлено', 'Объём WB, л', 'Возмещение WB, ₽', 'По отчётам WB'];
 const PROFIT_SIZE_LOOKUPS = 40; // карточек за отчёт (~0,8 с на каждую)
 const PROFIT_SIZE_RETRY_DAYS = 7; // карточку без габаритов спрашиваем снова не раньше чем через неделю
 const PROFIT_SALES_DAYS = 7; // продажи за столько дней — для доли «к перечислению»
@@ -69,7 +73,7 @@ function profitSection(cabinet, day, feed, subjects, adByNm) {
   } catch (error) {
     return title + ': ' + escapeHtml(error.message);
   }
-  const ctx = { token: cabinet.token, day: day, settings: settings, costs: costs, subjects: subjects || {}, shares: payShares(sales), commission: null, notes: [] };
+  const ctx = { token: cabinet.token, day: day, settings: settings, costs: costs, subjects: subjects || {}, shares: payShares(sales), commission: null, notes: [], sizes: {}, rebill: {}, fromReports: {} };
   const daySales = sales.filter(function (sale) {
     return String(sale.date || '').slice(0, 10) === day;
   });
@@ -90,7 +94,8 @@ function profitSection(cabinet, day, feed, subjects, adByNm) {
     ctx.tariffs = {};
     ctx.notes.push('тарифы логистики WB не загрузились (' + error.message + ') — логистика не учтена');
   }
-  ctx.sizes = need.length ? loadSizes(cabinet, need, ctx.notes) : {};
+  refreshReportVolumes(cabinet, ctx);
+  loadSizes(cabinet, need, ctx);
 
   const buyouts = profitTotals(
     ctx,
@@ -288,7 +293,7 @@ function logisticsFor(tariff, liters) {
 
 // Итоги по позициям: товары с закупкой — в прибыль, без закупки — в noCost.
 function profitTotals(ctx, items) {
-  const total = { count: 0, revenue: 0, pay: 0, logistics: 0, tax: 0, cost: 0, assembly: 0, estimatedPay: 0, estimatedLogistics: 0, noLogistics: 0, noCost: { count: 0, revenue: 0 } };
+  const total = { count: 0, revenue: 0, pay: 0, logistics: 0, fees: 0, tax: 0, cost: 0, assembly: 0, estimatedPay: 0, estimatedLogistics: 0, noLogistics: 0, noCost: { count: 0, revenue: 0 } };
   const priced = [];
   items.forEach(function (item) {
     const cost = ctx.costs[item.nmId];
@@ -326,17 +331,18 @@ function profitTotals(ctx, items) {
     total.revenue += entry.item.price;
     total.pay += entry.pay;
     total.logistics += logistics || 0;
+    total.fees += wbFeesFor(ctx, entry.item);
     total.tax += (entry.item.price * rate) / 100;
     total.cost += entry.cost.cost;
     total.assembly += entry.cost.assembly;
   });
-  total.profit = total.pay - total.logistics - total.tax - total.cost - total.assembly;
+  total.profit = total.pay - total.logistics - total.fees - total.tax - total.cost - total.assembly;
   return total;
 }
 
-// Возвраты дня: −(к перечислению − налог − закупка) по товарам с закупкой.
+// Возвраты дня: −(к перечислению − налог − закупка + обратная доставка) по товарам с закупкой.
 function returnTotals(ctx, items) {
-  const total = { count: 0, effect: 0, noCost: 0 };
+  const total = { count: 0, effect: 0, logistics: 0, noCost: 0 };
   items.forEach(function (item) {
     const cost = ctx.costs[item.nmId];
     if (!cost) {
@@ -345,24 +351,33 @@ function returnTotals(ctx, items) {
     }
     const pay = item.pay != null ? item.pay : item.price * shareOf(ctx, item);
     const rate = cost.tax != null ? cost.tax : settingNumber(ctx.settings, 'Прибыль: налог, %');
+    const back = returnLogisticsFor(tariffFor(ctx, item), ctx.sizes[item.nmId]) || 0;
     total.count++;
-    total.effect -= pay - (item.price * rate) / 100 - cost.cost;
+    total.logistics += back;
+    total.effect -= pay - (item.price * rate) / 100 - cost.cost + back;
   });
   return total;
 }
 
-// Объёмы товаров, л: { nmId: литры }. Сначала лист «Прибыль — габариты», недостающие — из карточек WB (и на лист).
-function loadSizes(cabinet, nmIds, notes) {
+// Объёмы товаров, л, — в ctx.sizes { nmId: литры }: объём WB по отчётам, иначе по карточке. Возмещения WB на продажу —
+// в ctx.rebill, товары с объёмом WB — в ctx.fromReports. Сначала лист «Прибыль — габариты», недостающие объёмы — из
+// карточек WB (и на лист).
+function loadSizes(cabinet, nmIds, ctx) {
+  const notes = ctx.notes;
   const sheet = profitSizesSheet();
   const width = PROFIT_SIZES_HEADERS.length;
   const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues() : [];
-  const sizes = {};
+  const sizes = ctx.sizes;
   const at = {};
   rows.forEach(function (row, index) {
     const nmId = Number(row[0]);
     if (!nmId) return;
     at[nmId] = index;
-    if (Number(row[2]) > 0) sizes[nmId] = Number(row[2]);
+    if (Number(row[7]) > 0) {
+      sizes[nmId] = Number(row[7]);
+      ctx.fromReports[nmId] = true;
+    } else if (Number(row[2]) > 0) sizes[nmId] = Number(row[2]);
+    if (Number(row[8]) > 0) ctx.rebill[nmId] = Number(row[8]);
   });
   const now = Date.now();
   const missing = nmIds.filter(function (nmId) {
@@ -388,23 +403,26 @@ function loadSizes(cabinet, nmIds, notes) {
     const liters = d.length > 0 && d.width > 0 && d.height > 0 ? Math.round(((d.length * d.width * d.height) / 1000) * 1000) / 1000 : '';
     const row = [nmId, cabinet.name, liters, d.length || '', d.width || '', d.height || '', new Date()];
     if (liters) sizes[nmId] = liters;
-    if (at[nmId] != null) sheet.getRange(at[nmId] + 2, 1, 1, width).setValues([row]);
-    else fresh.push(row);
+    // Столбцы по отчётам WB не трогаем: у существующей строки пишутся только столбцы карточки.
+    if (at[nmId] != null) sheet.getRange(at[nmId] + 2, 1, 1, PROFIT_CARD_COLUMNS).setValues([row]);
+    else fresh.push(row.concat(['', '', '']));
   });
   if (fresh.length) sheet.getRange(sheet.getLastRow() + 1, 1, fresh.length, width).setValues(fresh);
   if (failed) notes.push('габариты карточек не загрузились (' + failed + ')');
   else if (missing.length > PROFIT_SIZE_LOOKUPS) notes.push('габариты ещё ' + (missing.length - PROFIT_SIZE_LOOKUPS) + ' товаров загрузятся в следующих отчётах');
-  return sizes;
 }
 
 function profitSizesSheet() {
   const book = agentBook();
+  const width = PROFIT_SIZES_HEADERS.length;
   let sheet = book.getSheetByName(PROFIT_SIZES_SHEET);
   if (!sheet) {
     sheet = book.insertSheet(PROFIT_SIZES_SHEET);
-    sheet.getRange(1, 1, 1, PROFIT_SIZES_HEADERS.length).setValues([PROFIT_SIZES_HEADERS]).setFontWeight('bold');
     sheet.setFrozenRows(1);
   }
+  // Лист, созданный до столбцов «по отчётам WB», получает их заголовки.
+  if (sheet.getRange(1, width).getValue() !== PROFIT_SIZES_HEADERS[width - 1])
+    sheet.getRange(1, 1, 1, width).setValues([PROFIT_SIZES_HEADERS]).setFontWeight('bold');
   return sheet;
 }
 
@@ -432,7 +450,7 @@ function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) 
   const lines = [title + ' — оценка'];
   const costLine = function (total) {
     return (
-      'минус: логистика ' + rub(total.logistics) + ' · налог ' + rub(total.tax) + ' · закупка ' + rub(total.cost) +
+      'минус: логистика ' + rub(total.logistics) + (total.fees >= 1 ? ' · платы WB ' + rub(total.fees) : '') + ' · налог ' + rub(total.tax) + ' · закупка ' + rub(total.cost) +
       (total.assembly ? ' · сборка ' + rub(total.assembly) : '') + (adWith ? ' · реклама ' + rub(adWith) : '')
     );
   };
@@ -442,7 +460,9 @@ function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) 
       '🛍 <b>По выкупам: ' + signedRub(profit) + '</b>\n' +
         'выкуплено ' + num(buyouts.count) + ' шт. на ' + rub(buyouts.revenue) + ' · к перечислению ' + (buyouts.estimatedPay ? '~' : '') + rub(buyouts.pay) + '\n' +
         costLine(buyouts) +
-        (returns.count ? '\n↩️ возвраты ' + num(returns.count) + ' шт.: ' + signedRub(returns.effect) : '')
+        (returns.count
+          ? '\n↩️ возвраты ' + num(returns.count) + ' шт.: ' + signedRub(returns.effect) + (returns.logistics >= 1 ? ' (в т. ч. обратная доставка ' + rub(returns.logistics) + ')' : '')
+          : '')
     );
   } else lines.push('🛍 <b>По выкупам</b>: выкупов товаров с закупкой не было.');
   if (!ordered) lines.push('📦 <b>По заказам</b>: лента заказов не загрузилась — см. «Заказы по категориям».');
@@ -461,7 +481,15 @@ function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) 
   if (adWithout >= 1) without.push('реклама ' + rub(adWithout));
   if (without.length) lines.push('⚠️ Без закупки, в прибыль не вошли: ' + without.join(', ') + '. Закупка — лист «Агент — товары».');
 
-  const notes = ['налог ' + decimal(settingNumber(ctx.settings, 'Прибыль: налог, %'), 0) + '% от цены продажи (или свой у товара)', 'логистика — по тарифам WB и габаритам карточек, без индекса локализации и возвратов невыкупов'];
+  const fromReports = Object.keys(ctx.fromReports).filter(function (nmId) {
+    return ctx.costs[nmId];
+  }).length;
+  const notes = [
+    'налог ' + decimal(settingNumber(ctx.settings, 'Прибыль: налог, %'), 0) + '% от цены продажи (или свой у товара)',
+    'логистика — по тарифам WB, объём ' + (fromReports ? 'по начислениям WB (у ' + fromReports + ' товаров с закупкой), иначе ' : '') +
+      'по карточкам; без индекса локализации; в «По заказам» нет логистики невыкупов',
+    'платы WB — обработка FBS ' + WB_FBS_PROCESSING + ' ₽/шт. и возмещение издержек по перемещению (среднее по отчётам)'
+  ];
   const guessed = buyouts.estimatedLogistics + (ordered ? ordered.estimatedLogistics : 0);
   const missing = buyouts.noLogistics + (ordered ? ordered.noLogistics : 0);
   if (guessed) notes.push('у ' + guessed + ' шт. габаритов нет — логистика средняя');

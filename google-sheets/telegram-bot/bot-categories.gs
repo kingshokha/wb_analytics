@@ -218,6 +218,7 @@ function limitedFetch(token, url, options, category, what) {
       const text = response.getContentText();
       return text ? JSON.parse(text) : null;
     }
+    if (code === 204) return null; // «Нет данных» (так отвечает, например, детализация отчётов реализации)
     if (code === 401 || code === 403) throw new Error('нет данных — токену кабинета нужна категория «' + category + '» (' + code + ')');
     if (code === 429) {
       const headers = response.getHeaders();
