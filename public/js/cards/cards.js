@@ -43,7 +43,7 @@ const cardsView = {
   problems: new Set(),
   docs: new Set(),
   glue: new Set(),
-  extras: { key: '', ratings: null, prices: null, ratingsError: '', pricesError: '', poll: 0 },
+  extras: { key: '', ratings: null, prices: null, stocks: null, ratingsError: '', pricesError: '', stocksError: '', poll: 0 },
   sort: { key: 'updatedAt', dir: 'desc' },
   page: 1,
   pageSize: pageSizeFor('cards'),
@@ -235,13 +235,23 @@ function applyCardExtras() {
       const value = x.prices.get(card.nmID);
       card.price = value > 0 ? value : null;
     }
+    if (x.stocks) card.stock = cardStockTotal(card);
   });
 }
 function loadCardExtras(key, force = false) {
   const x = cardsView.extras;
   if (x.key !== key) {
     clearTimeout(x.poll);
-    Object.assign(x, { key, ratings: null, prices: null, ratingsError: '', pricesError: '' });
+    Object.assign(x, {
+      key,
+      ratings: null,
+      prices: null,
+      stocks: null,
+      ratingsError: '',
+      pricesError: '',
+      stocksError: '',
+      stocksWarning: ''
+    });
   }
   const done = () => {
     if (cardsView.key !== key || x.key !== key) return false;
@@ -268,6 +278,8 @@ function loadCardExtras(key, force = false) {
       });
   }
   if (force || (!x.prices && !x.pricesLoading)) loadCardPrices(key, force);
+  // Остатки — js/cards/card-stocks.js.
+  if (force || (!x.stocks && !x.stocksLoading)) loadCardStocks(key, done);
 }
 // Цены сервер отдаёт по частям (partial): пока список не весь, переспрашиваем каждые 3 с. Если «Цены и скидки» уже
 // загружены для этого кабинета — берём оттуда.
@@ -339,9 +351,10 @@ const cardGlueRating = (card, withCount) =>
   card.glueRating == null
     ? ''
     : ` · ★ ${cardRatingNum(card.glueRating)}${withCount && card.glueCount != null ? ` · ${fmtNum(card.glueCount)} ${cardRatingWord(card.glueCount)}` : ''}`;
-// Ячейка оценки или цены: пока грузится — «…», ошибка — «—» с причиной в подсказке.
+// Ячейка оценки, цены или остатка: пока грузится — «…», ошибка — «—» с причиной в подсказке.
 function cardExtraCell(card, kind) {
   if (kind === 'rating') return cardRatingCell(card);
+  if (kind === 'stock') return cardStockCell(card);
   const x = cardsView.extras;
   if (!x.prices)
     return x.pricesError
@@ -653,6 +666,7 @@ function renderCards() {
     ['brand', 'Бренд', 120],
     ['rating', 'Оценка', 90],
     ['price', 'Цена', 110],
+    ['stock', 'Остаток', 110],
     ['sizes', 'Размеры', 140],
     ['photos', 'Медиа', 110],
     ['tags', 'Ярлыки', 150],
@@ -722,7 +736,7 @@ function renderCards() {
       }
       return (
         `${head}<tr${glued ? ` class="card-glued" style="--glue:${CARD_GLUE_COLORS[groupIndex % CARD_GLUE_COLORS.length]}"` : ''}><td><div class="card-cell"><input type="checkbox" class="card-select" data-card-select="${escapeHtml(card.nmID)}"${v.selected.has(card.nmID) ? ' checked' : ''} aria-label="Выбрать ${escapeHtml(card.vendorCode || card.nmID)}">${card.photo ? `<img class="stock-product-photo" src="${escapeHtml(card.photo)}" alt="" loading="lazy">` : '<span class="card-nophoto" title="Нет фото">нет фото</span>'}<span><a class="card-title-link" href="${escapeHtml(cardLink(card.nmID))}" target="_blank" rel="noopener noreferrer" title="Открыть карточку: ${escapeHtml(card.title)}">${escapeHtml(card.title || 'Без названия')}</a><small>${escapeHtml(card.vendorCode || '—')} · <button type="button" class="copy-article" data-copy="${escapeHtml(card.nmID)}" title="Скопировать артикул WB">${escapeHtml(card.nmID)}</button>${card.groupSize > 1 && !glued ? ` · <span class="card-glue-chip" title="Объединена с другими карточками${card.glueRating != null ? ` · оценка склейки на WB ${cardRatingNum(card.glueRating)}${card.glueCount != null ? `, ${fmtNum(card.glueCount)} ${cardRatingWord(card.glueCount)}` : ''}` : ''}">склейка · ${card.groupSize}${cardGlueRating(card, false)}</span>` : ''}</small></span></div></td>` +
-        `<td>${escapeHtml(card.subjectName || '—')}</td><td>${escapeHtml(card.brand || '—')}</td>${cardExtraCell(card, 'rating')}${cardExtraCell(card, 'price')}` +
+        `<td>${escapeHtml(card.subjectName || '—')}</td><td>${escapeHtml(card.brand || '—')}</td>${cardExtraCell(card, 'rating')}${cardExtraCell(card, 'price')}${cardExtraCell(card, 'stock')}` +
         `<td>${sizes.length ? escapeHtml(sizes.slice(0, 5).join(', ')) + (sizes.length > 5 ? ` +${sizes.length - 5}` : '') : 'без размера'}<small>${fmtNum(barcodes.length)} ${barcodes.length === 1 ? 'баркод' : barcodes.length < 5 && barcodes.length ? 'баркода' : 'баркодов'}</small></td>` +
         `<td class="${card.photos < 3 ? 'card-warn' : ''}">${fmtNum(card.photos)} фото${card.video ? ' · видео' : ''}</td>` +
         `<td>${card.tags.map(cardTagChip).join(' ') || '<span class="muted">—</span>'}</td>` +

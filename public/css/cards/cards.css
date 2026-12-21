@@ -49,7 +49,9 @@
 .cards-table td {
   vertical-align: middle;
 }
-.cards-table td small {
+/* Два класса — чтобы перебить общее «.stock-table td:nth-child(6) small { display: none }» из base.css: в карточках
+   подписи видны во всех столбцах (шестой — «Остаток» с FBS и FBW). */
+.stock-table.cards-table td small {
   display: block;
   margin-top: 2px;
   color: var(--muted);
