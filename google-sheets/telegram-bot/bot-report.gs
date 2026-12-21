@@ -137,7 +137,8 @@ function buildReport(cabinet, mode) {
     mode === 'today'
       ? 'за сегодня, ' + dayLabel(day) + ' (на ' + Utilities.formatDate(new Date(), 'Europe/Moscow', 'HH:mm') + ' МСК)'
       : 'за ' + dayLabel(day);
-  lines.push('📊 <b>' + escapeHtml(cabinet.name) + '</b> — реклама ' + title);
+  // Сразу под заголовком — итоги дня (bot-summary.gs); они вставляются в конце, когда посчитаны все разделы.
+  lines.push('📊 <b>' + escapeHtml(cabinet.name) + '</b> — отчёт ' + title);
 
   if (!spenders.length) {
     lines.push('Расходов на рекламу не было.');
@@ -145,7 +146,7 @@ function buildReport(cabinet, mode) {
     const compare = mode === 'today' ? '' : trend(totals.sum, week.sum / 7, ' к среднему за 7 дн.: ' + rub(week.sum / 7));
     lines.push(
       [
-        '💸 Расход: <b>' + rub(totals.sum) + '</b>' + compare,
+        '💸 Расход на рекламу: <b>' + rub(totals.sum) + '</b>' + compare,
         '👁 Показы ' + num(totals.views) + ' · Клики ' + num(totals.clicks) + ' · CTR ' + percent(totals.clicks, totals.views) + ' · CPC ' + cpc(totals),
         '🛒 Корзины ' + num(totals.atbs) + ' · Заказы ' + num(totals.orders) + (mode === 'today' ? '' : trend(totals.orders, week.orders / 7, '')) +
           ' на ' + rub(totals.sum_price) + ' · ДРР ' + percent(totals.sum, totals.sum_price)
@@ -189,9 +190,11 @@ function buildReport(cabinet, mode) {
       if (spend) adByNm[nmId] = (adByNm[nmId] || 0) + spend;
     });
   });
-  categorySections(cabinet, day, mode, mode === 'today' ? null : adByNm).forEach(function (section) {
+  const top = {};
+  categorySections(cabinet, day, mode, mode === 'today' ? null : adByNm, top).forEach(function (section) {
     lines.push(section);
   });
+  lines.splice(1, 0, summarySection(top, day, mode));
 
   return { text: lines.join('\n\n'), totals: totals, spenders: spenders.length, day: day };
 }

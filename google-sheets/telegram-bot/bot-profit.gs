@@ -60,23 +60,37 @@ const SMALL_LITERS = [
 ];
 
 // feed — лента заказов (с начала предыдущего дня) или null, если не загрузилась; subjects — { nmId: предмет };
-// adByNm — { nmId: расход на рекламу за день, ₽ }.
-function profitSection(cabinet, day, feed, subjects, adByNm) {
+// adByNm — { nmId: расход на рекламу за день, ₽ }. top — итоги для начала отчёта (bot-summary.gs): сюда записываются
+// сумма выкупов дня и предыдущего дня и прибыль по заказам и по выкупам.
+function profitSection(cabinet, day, feed, subjects, adByNm, top) {
   const title = '💰 <b>Чистая прибыль</b> за ' + dayLabel(day);
   const settings = getAgentSettings();
-  const costs = loadCosts();
-  if (!Object.keys(costs).length)
-    return title + ': нет закупки ни у одного товара — загрузите Закуп.txt: Бот → Агент по рекламе → Загрузить закупку и сборку (текстом).';
   let sales;
   try {
     sales = loadSales(cabinet.token, addDays(day, -PROFIT_SALES_DAYS));
   } catch (error) {
+    top.buyouts = { error: error.message };
+    top.profitError = error.message;
     return title + ': ' + escapeHtml(error.message);
   }
+  const salesOfDay = function (date) {
+    return sales.filter(function (sale) {
+      return String(sale.date || '').slice(0, 10) === date;
+    });
+  };
+  const daySales = salesOfDay(day);
+  // Сумма выкупов — все товары кабинета, и без закупки тоже; цена — как в расчёте прибыли (saleItem).
+  const salePrice = function (sale) {
+    return saleItem({ subjects: {} }, sale).price;
+  };
+  top.buyouts = sumOf(daySales.filter(isSale), salePrice);
+  top.buyouts.beforeSum = sumOf(salesOfDay(addDays(day, -1)).filter(isSale), salePrice).sum;
+  const costs = loadCosts();
+  if (!Object.keys(costs).length) {
+    top.profitError = 'нет закупки ни у одного товара';
+    return title + ': нет закупки ни у одного товара — загрузите Закуп.txt: Бот → Агент по рекламе → Загрузить закупку и сборку (текстом).';
+  }
   const ctx = { token: cabinet.token, day: day, settings: settings, costs: costs, subjects: subjects || {}, shares: payShares(sales), commission: null, notes: [], sizes: {}, rebill: {}, fromReports: {} };
-  const daySales = sales.filter(function (sale) {
-    return String(sale.date || '').slice(0, 10) === day;
-  });
   const orders = feed
     ? feedOfDay(feed, day).filter(function (order) {
         return order.status !== 'cancel';
@@ -132,7 +146,11 @@ function profitSection(cabinet, day, feed, subjects, adByNm) {
     if (costs[Number(nmId)]) adWith += adByNm[nmId];
     else adWithout += adByNm[nmId];
   });
-  return formatProfit(title, ctx, buyouts, returns, feed ? ordered : null, adWith, adWithout);
+  // Прибыль: по заказам — заказы минус реклама, по выкупам — выкупы и возвраты минус реклама; null — считать не из чего.
+  top.profitOrders = feed && ordered.count ? ordered.profit - adWith : null;
+  top.profitBuyouts = buyouts.count || returns.count ? buyouts.profit + returns.effect - adWith : null;
+  if (!feed) top.profitError = 'лента заказов не загрузилась';
+  return formatProfit(title, ctx, buyouts, returns, feed ? ordered : null, adWith, adWithout, top);
 }
 
 function isSale(sale) {
@@ -446,7 +464,8 @@ function signedRub(value) {
   return (value < 0 ? '−' : '+') + rub(Math.abs(value));
 }
 
-function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) {
+// top.profitOrders и top.profitBuyouts — прибыль уже за вычетом рекламы (profitSection).
+function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout, top) {
   const lines = [title];
   const costLine = function (total) {
     return (
@@ -458,15 +477,14 @@ function formatProfit(title, ctx, buyouts, returns, ordered, adWith, adWithout) 
   if (!ordered) lines.push('📦 <b>По заказам</b>: лента заказов не загрузилась — см. «Заказы по категориям».');
   else if (ordered.count) {
     lines.push(
-      '📦 <b>По заказам: ' + signedRub(ordered.profit - adWith) + '</b>\n' +
+      '📦 <b>По заказам: ' + signedRub(top.profitOrders) + '</b>\n' +
         'заказано ' + num(ordered.count) + ' шт. на ' + rub(ordered.revenue) + ' · к перечислению ~' + rub(ordered.pay) + '\n' +
         costLine(ordered)
     );
   } else lines.push('📦 <b>По заказам</b>: заказов товаров с закупкой не было.');
-  if (buyouts.count || returns.count) {
-    const profit = buyouts.profit + returns.effect - adWith;
+  if (top.profitBuyouts != null) {
     lines.push(
-      '🛍 <b>По выкупам: ' + signedRub(profit) + '</b>\n' +
+      '🛍 <b>По выкупам: ' + signedRub(top.profitBuyouts) + '</b>\n' +
         'выкуплено ' + num(buyouts.count) + ' шт. на ' + rub(buyouts.revenue) + ' · к перечислению ' + (buyouts.estimatedPay ? '~' : '') + rub(buyouts.pay) + '\n' +
         costLine(buyouts) +
         (returns.count
