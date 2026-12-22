@@ -1,0 +1,81 @@
+/* Скелетон загрузки (js/common/skeleton.js): мерцающие заготовки строк, плашек и блоков вместо круга загрузки */
+.sk-line,
+.sk-box,
+.sk-cover::after {
+  background: linear-gradient(90deg, #e9ebe6 25%, #f8f9f6 40%, #e9ebe6 60%);
+  background-size: 400% 100%;
+  animation: sk-shimmer 1.4s ease-in-out infinite;
+}
+.sk-line {
+  display: block;
+  height: 11px;
+  max-width: 100%;
+  border-radius: 6px;
+}
+.sk-box {
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+}
+.sk-row td {
+  padding-top: 17px;
+  padding-bottom: 17px;
+}
+.sk-row:hover td {
+  background: transparent;
+}
+
+/* Плашки показателей: полоски вместо подписи, значения и примечания */
+.sk-metric:before {
+  background: #e4e8e5;
+}
+.sk-metric .sk-line + .sk-line {
+  margin-top: 12px;
+}
+.sk-metric .sk-lg {
+  height: 22px;
+  border-radius: 8px;
+}
+
+/* Баланс, график и выводы по часам: содержимое скрыто, сверху — мерцающая подложка */
+.sk-cover {
+  position: relative;
+  min-height: 72px;
+}
+.sk-cover > * {
+  visibility: hidden;
+}
+.sk-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.balance-strip.sk-cover {
+  background: #eceee9;
+}
+.summary-chart.sk-cover {
+  min-height: 220px;
+}
+.summary-chart.sk-cover::after,
+.hourly-insights.sk-cover::after {
+  inset: 14px 20px;
+  border-radius: 10px;
+}
+
+/* Пока раздел грузится, «Ничего не найдено» не показываем */
+.page.skeleton-loading .empty {
+  display: none !important;
+}
+
+@keyframes sk-shimmer {
+  from {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+/* Мерцание оставлено и при «уменьшить движение» (в Windows — выключенные «Эффекты анимации»): это лёгкий перелив
+   без перемещения элементов, а без него скелетон выглядит как зависшая страница. */

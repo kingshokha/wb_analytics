@@ -71,13 +71,6 @@ document.addEventListener('click', event => {
 document.addEventListener('click', event => {
   if (event.defaultPrevented && event.target.closest('.nav-item[data-page="funnel"]')) setTimeout(loadFunnelDetails, 50);
 });
-const refreshObserver = new MutationObserver(() =>
-  $('#loadingOverlay')?.classList.toggle('visible', $('#refresh')?.classList.contains('loading'))
-);
-setTimeout(() => {
-  const refresh = $('#refresh');
-  if (refresh) refreshObserver.observe(refresh, { attributes: true, attributeFilter: ['class'] });
-}, 0);
 setTimeout(() => {
   const from = $('#dateFrom'),
     to = $('#dateTo'),

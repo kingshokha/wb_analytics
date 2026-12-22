@@ -1565,31 +1565,6 @@ td small {
     opacity: 1;
   }
 }
-.loading-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 45;
-  background: #f5f6f399;
-  place-items: center;
-  backdrop-filter: blur(2px);
-}
-.loading-overlay.visible {
-  display: grid;
-}
-.loading-spinner {
-  width: 48px;
-  height: 48px;
-  border: 5px solid #dcd7fa;
-  border-top-color: var(--purple);
-  border-radius: 50%;
-  animation: loading-spin 0.75s linear infinite;
-}
-@keyframes loading-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .copy-article {
   border: 0;
   background: transparent;
