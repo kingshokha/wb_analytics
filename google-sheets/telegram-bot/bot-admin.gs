@@ -12,6 +12,9 @@
 // - sheets — создать недостающие листы и параметры агента;
 // - check — «Проверить сейчас» (все правила);
 // - report&mode=today|yesterday|week — отправить отчёт всем получателям (из WB — только чтение);
+// - chats — получатели бота: id и имя (без токенов);
+// - chart[&cabinet=<название>][&chat=<id>] — тестовый график заказов и выкупов за 14 дней картинкой всем получателям или
+//   одному (bot-chart.gs);
 // - costs&text=<строки Закуп.txt>[&apply=1] — закупка и сборка на лист «Агент — товары» (без apply — только что изменится);
 // - schedule&on=1|0 — включить или выключить ежечасный запуск агента.
 // Веб-приложение отвечает на GET перенаправлением на script.googleusercontent.com — клиент должен идти по нему (curl -L).
@@ -68,6 +71,14 @@ function adminAction(p) {
     sendReports(mode, ADMIN_WHO + ' (служебный вход)');
     return 'отчёт отправлен: ' + mode;
   }
+  if (action === 'chats') {
+    return getChats().map(function (chat) {
+      return { id: chat.id, name: chat.name };
+    });
+  }
+  // Тестовый график заказов и выкупов за 14 дней (bot-chart.gs) всем получателям или одному (chat — id из do=chats);
+  // cabinet — один кабинет по названию.
+  if (action === 'chart') return sendDailyChart(String(p.cabinet || '').trim(), String(p.chat || '').trim());
   if (action === 'costs') return adminCosts(String(p.text || ''), String(p.apply) === '1');
   if (action === 'check') {
     adminLog('проверка агента', '', '');
