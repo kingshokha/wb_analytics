@@ -27,6 +27,7 @@ const {
   wbRequest
 } = require('../core/base');
 const { campaignDir, planAdFetch } = require('./stats');
+const { refreshDue } = require('../core/refresh');
 
 const ZONES_URL = 'https://advert-api.wildberries.ru/api/advert/v4/fullstats';
 const ZONES_FILE = 'zones-api.json';
@@ -106,7 +107,8 @@ function zonesRequest(cabinetId, token, campaignId, from, to) {
   const key = `ad-zones:${cabinetId}:${campaignId}:${from}:${to}`;
   const fresh = () => {
     const cached = analyticsCache.get(key);
-    return cached && Date.now() - cached.savedAt < 3 * 60_000 ? cached.value : null;
+    // После «Обновить» (server/core/refresh.js) ответ, полученный раньше нажатия, запрашивается заново.
+    return cached && Date.now() - cached.savedAt < 3 * 60_000 && !refreshDue(cached.savedAt) ? cached.value : null;
   };
   if (fresh()) return Promise.resolve(fresh());
   const task = async () => {

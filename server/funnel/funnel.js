@@ -17,6 +17,7 @@ const {
 } = require('../core/base');
 const { productCards } = require('../core/product-cards');
 const { cardPhoto } = require('../core/photos');
+const { refreshDue, refreshPoint } = require('../core/refresh');
 
 const FUNNEL_DIR = path.join(ROOT, 'data', 'Funnel');
 // Порядок важен: по артикулам показатели хранятся массивами в этом порядке. Новые ключи — только в конец.
@@ -277,11 +278,13 @@ async function fetchFunnelDays(id, token, selected, past = '') {
 }
 
 // Отрезок окончательный, если скачан хотя бы через неделю после своего конца: WB догружает данные несколько дней.
-// Неокончательные отрезки перекачиваются не чаще раза в час.
+// Неокончательные отрезки перекачиваются не чаще раза в час — и сразу после «Обновить», если скачаны раньше нажатия
+// (server/core/refresh.js).
 function funnelRangeNeedsFetch(to, fetchedAt, now = Date.now()) {
   const fetched = Date.parse(fetchedAt || '');
   if (!Number.isFinite(fetched)) return true;
   if (fetched >= Date.parse(`${addDays(to, FUNNEL_FINAL_AFTER_DAYS)}T00:00:00Z`)) return false;
+  if (refreshDue(fetched)) return true;
   return now - fetched >= FUNNEL_REFRESH_MINUTES * 60_000;
 }
 
@@ -724,6 +727,8 @@ function funnelTableFresh(table, period, now = Date.now()) {
   const today = new Date(now + 3 * 3_600_000).toISOString().slice(0, 10);
   const age = now - (Date.parse(table.fetchedAt || '') || 0),
     final = period.to < addDays(today, -FUNNEL_FINAL_AFTER_DAYS);
+  // После «Обновить» неокончательная таблица, собранная раньше нажатия, собирается заново.
+  if (!final && refreshDue(Date.parse(table.fetchedAt || '') || 0)) return false;
   return age < (final ? FUNNEL_TABLE_FINAL_TTL : FUNNEL_TABLE_TTL);
 }
 function funnelTableEntry(id, periods) {
@@ -871,7 +876,9 @@ async function funnelDetails(id, from, to) {
     entry = funnelTableEntry(id, periods);
   if (!funnelTableFresh(entry.cache, periods.current)) {
     const job = entry.job || startFunnelTableJob(id, periods, entry);
-    await job.promise;
+    // После «Обновить» прежняя таблица ещё годится: пересборку ждём не дольше 25 с, дальше она доходит в фоне.
+    if (entry.cache && refreshPoint()) await Promise.race([job.promise, wait(25_000)]);
+    else await job.promise;
   }
   if (!entry.cache) throw apiError(502, entry.error || 'Не удалось загрузить воронку');
   return { periods: entry.cache.periods, products: entry.cache.products, history: [], groupedHistory: [] };

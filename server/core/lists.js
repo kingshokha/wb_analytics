@@ -1,19 +1,22 @@
 'use strict';
 // --- Списки, которые сервер собирает по частям (цены, остатки): ответ — снимок того, что уже есть, сайт переспрашивает.
 const { wait } = require('./base');
+const { refreshDue } = require('./refresh');
 const { productCards, productCardsLoading } = require('./product-cards');
 
 // --- Списки, которые сервер собирает по частям: цены, остатки FBS и FBW ---
 // У кабинета с тысячами карточек одни карточки (по 100 за запрос) грузятся минуту. Чтобы не ждать, список собирается
 // в фоне, а ответ — снимок того, что уже есть (partial: true): строки с названиями и фото тех карточек, что уже пришли.
-// Сайт опрашивает, пока partial. Готовый список хранится ttl; force — собрать заново (кнопка «Обновить», после изменений).
+// Сайт опрашивает, пока partial. Готовый список хранится ttl; force — собрать заново (после изменений). После «Обновить»
+// (server/core/refresh.js) список, собранный раньше нажатия, собирается заново один раз — переспрашивание его не перезапускает.
 const listJobs = new Map();
 async function progressiveList(key, ttl, force, run) {
   let job = listJobs.get(key);
-  const fresh = job?.done && Date.now() - job.doneAt < ttl;
+  const fresh = job?.done && Date.now() - job.doneAt < ttl && !refreshDue(job.doneAt, job.startedAt);
   if (!job || (!job.running && (force || !fresh))) {
     let first;
     job = {
+      startedAt: Date.now(),
       running: true,
       done: false,
       snapshot: null,

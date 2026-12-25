@@ -14,6 +14,7 @@ const {
   wait,
   wbRequest
 } = require('./base');
+const { refreshDue } = require('./refresh');
 
 // Все карточки кабинета: по 100 за запрос (cursor updatedAt + nmID), до 30 000 карточек. Лимит категории «Контент» —
 // 100 запросов в минуту, всплеск 5: после каждых 5 страниц пауза, а на 429 — повтор после паузы, которую назвал WB,
@@ -122,6 +123,7 @@ function productCardsCopy(id) {
 function refreshProductCards(id, token = tokenFor(id)) {
   const key = productCardsKey(id);
   if (!analyticsPending.has(key)) {
+    productCardsTried.set(id, Date.now());
     const gen = productCardsGen.get(id) || 0;
     const job = (async () => {
       try {
@@ -154,9 +156,12 @@ function refreshProductCards(id, token = tokenFor(id)) {
   return analyticsPending.get(key);
 }
 // wait: false — при самой первой загрузке не ждать: вернуть то, что уже пришло (раздел «Карточки» показывает их по ходу).
+// После «Обновить» (server/core/refresh.js) копия, сохранённая раньше нажатия, перезагружается в фоне, как устаревшая.
+const productCardsTried = new Map();
 async function productCards(id, token = tokenFor(id), { wait = true } = {}) {
   const copy = productCardsCopy(id);
-  if (copy && !copy.stale && Date.now() - copy.savedAt < PRODUCT_CARDS_TTL) return copy.value;
+  if (copy && !copy.stale && Date.now() - copy.savedAt < PRODUCT_CARDS_TTL && !refreshDue(copy.savedAt, productCardsTried.get(id)))
+    return copy.value;
   if (copy) {
     refreshProductCards(id, token);
     return copy.value;

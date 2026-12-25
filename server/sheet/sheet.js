@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 const { ROOT, apiError, publicCabinets, safeFolderName } = require('../core/base');
+const { refreshDue } = require('../core/refresh');
 
 // --- История из Google Таблицы: копия на компьютере (data/Sheet) и дозагрузка ---
 // Таблица (google-sheets/wb-sheets.gs) раз в час записывает изменения цен, статусов, ставок, минус-фраз и остатков.
@@ -306,6 +307,7 @@ function readSheetHistory(
 function syncSheet() {
   if (!sheetConfigured()) return Promise.resolve({ configured: false });
   if (sheetSyncState.running) return sheetSyncState.running;
+  sheetSyncState.startedAt = Date.now();
   sheetSyncState.running = (async () => {
     const syncFile = path.join(SHEET_DIR, 'sync.json'),
       saved = readSheetJson(syncFile, {});
@@ -480,7 +482,13 @@ async function sheetHistory(idsInput, sectionsInput, daysInput, source = 'local'
   const stocks = sections.some(item => item.startsWith('Остатки '));
   if (!ids.length && !stocks && !all) throw apiError(400, 'Не указан артикул или кампания');
   const days = Math.min(all ? 3660 : 365, Math.max(0, Math.round(Number(daysInput) || 0)));
-  const sync = source === 'sheet' ? await syncSheet() : null;
+  // После «Обновить» (server/core/refresh.js) копия, дозагруженная раньше нажатия, сначала дозагружается из таблицы —
+  // не дольше 25 с, дальше дозагрузка идёт в фоне, а ответ — из того, что уже есть.
+  const before = readSheetJson(path.join(SHEET_DIR, 'sync.json'), {});
+  let sync = null;
+  if (source === 'sheet') sync = await syncSheet();
+  else if (refreshDue(Date.parse(before.syncedAt || '') || 0, sheetSyncState.startedAt))
+    sync = await Promise.race([syncSheet(), new Promise(resolve => setTimeout(() => resolve(null), 25_000))]);
   const saved = readSheetJson(path.join(SHEET_DIR, 'sync.json'), {});
   const asked = /^[\w-]{1,40}$/.test(String(cabinetInput || '')) ? sheetCabinetFilter(cabinetInput) : null;
   splitSheetByCabinet();

@@ -16,6 +16,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { refreshDue } = require('../core/refresh');
 
 const RATINGS_TTL = 6 * 60 * 60_000,
   ERROR_RETRY = 60 * 60_000,
@@ -75,7 +76,7 @@ module.exports = function createGlueRatings({ dirFor }) {
       } catch {
         /* файла ещё нет */
       }
-      entry = { groups, job: null, dirty: 0 };
+      entry = { groups, job: null, dirty: 0, tried: new Map() };
       stores.set(id, entry);
     }
     return entry;
@@ -94,8 +95,11 @@ module.exports = function createGlueRatings({ dirFor }) {
     }
   }
   const fresh = group => group && Date.now() - group.at < (group.error ? ERROR_RETRY : RATINGS_TTL);
+  // После «Обновить» (server/core/refresh.js) склейку, загруженную раньше нажатия, перечитываем один раз.
+  const refreshed = (entry, imt) => refreshDue(entry.groups[imt]?.at, entry.tried.get(Number(imt)));
   async function loadOne(id, imtID) {
     const entry = store(id);
+    entry.tried.set(Number(imtID), Date.now());
     try {
       entry.groups[imtID] = await fetchGlue(imtID);
     } catch (error) {
@@ -105,10 +109,13 @@ module.exports = function createGlueRatings({ dirFor }) {
     return entry.groups[imtID];
   }
   // Фоновое обновление: устаревшие и новые склейки; priority — номера склеек, которые нужны странице сейчас.
+  // После «Обновить» перечитываются и свежие склейки из priority (то, что видно на странице), а не все склейки кабинета:
+  // у кабинета их тысячи, по запросу на каждую.
   function refresh(id, imtIDs, priority = []) {
     const entry = store(id),
       wanted = [...new Set([...priority, ...imtIDs].map(Number).filter(imt => Number.isInteger(imt) && imt > 0))];
-    const queue = wanted.filter(imt => !fresh(entry.groups[imt]));
+    const prioritySet = new Set(priority.map(Number));
+    const queue = wanted.filter(imt => !fresh(entry.groups[imt]) || (prioritySet.has(imt) && refreshed(entry, imt)));
     if (entry.job) {
       // Уже идёт — нужное странице переставляем в начало очереди.
       const first = priority.map(Number).filter(imt => queue.includes(imt) && !entry.job.taken.has(imt));
@@ -118,7 +125,6 @@ module.exports = function createGlueRatings({ dirFor }) {
     if (!queue.length) return;
     // Сначала — то, чего нет совсем, потом — самые старые.
     const order = imt => entry.groups[imt]?.at || 0;
-    const prioritySet = new Set(priority.map(Number));
     queue.sort((a, b) => prioritySet.has(b) - prioritySet.has(a) || order(a) - order(b));
     const job = (entry.job = { queue, taken: new Set(), total: queue.length, done: 0 });
     const worker = async () => {
@@ -156,7 +162,7 @@ module.exports = function createGlueRatings({ dirFor }) {
     async glueNow(id, imtID) {
       const entry = store(id),
         group = entry.groups[imtID];
-      if (fresh(group) && !group.error) return group;
+      if (fresh(group) && !group.error && !refreshed(entry, imtID)) return group;
       const loaded = await loadOne(id, imtID);
       if (entry.dirty) save(id);
       return loaded.error && group?.stars ? group : loaded;

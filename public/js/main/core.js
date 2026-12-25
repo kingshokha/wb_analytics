@@ -82,8 +82,22 @@ const statusMap = {
   return: ['Возврат', 'status-return']
 };
 
+// «Обновить»: момент нажатия уходит с каждым запросом того раздела и кабинета, где нажали (заголовки X-Refresh-At и
+// X-Client-Now, server/core/refresh.js). Сервер по нему берёт из WB заново всё, что сохранено раньше нажатия, — и то,
+// что раздел догружает потом (остатки, оценки, переспрашивание), — но только один раз на нажатие.
+const refreshMark = { at: 0, page: '', cabinet: '' };
+function markRefresh() {
+  Object.assign(refreshMark, { at: Date.now(), page: state.activePage, cabinet: state.cabinet });
+}
+function refreshHeaders() {
+  if (!refreshMark.at || refreshMark.page !== state.activePage || refreshMark.cabinet !== state.cabinet) return {};
+  return { 'X-Refresh-At': String(refreshMark.at), 'X-Client-Now': String(Date.now()) };
+}
 async function api(url, options = {}) {
-  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
+  const r = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...refreshHeaders(), ...(options.headers || {}) }
+  });
   let data = {};
   try {
     data = await r.json();

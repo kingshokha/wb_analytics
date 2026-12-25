@@ -171,7 +171,10 @@ function bind() {
         if (b.dataset.page === 'messages') loadMessages();
       })
   );
-  $('#refresh').onclick = () => loadCurrentPage(true);
+  $('#refresh').onclick = () => {
+    markRefresh();
+    loadCurrentPage(true);
+  };
   $('#funnelRefetch').onclick = openFunnelRefetch;
   $('#dateFrom').onchange = () => {
     state.adsKey = '';

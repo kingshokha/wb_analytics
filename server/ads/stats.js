@@ -18,6 +18,7 @@ const {
   wbRequest
 } = require('../core/base');
 const { cardPhoto } = require('../core/photos');
+const { refreshDue } = require('../core/refresh');
 
 const AD_FRESH_DAYS = 7;
 const NORMQUERY_URL = 'https://advert-api.wildberries.ru/adv/v0/normquery/stats';
@@ -433,7 +434,8 @@ function fullstatsRequest(id, token, ids, from, to, onWait = () => {}) {
   const key = `ad-stats:${id}:${from}:${to}:${ids}`;
   const fresh = () => {
     const cached = analyticsCache.get(key);
-    return cached && Date.now() - cached.savedAt < 3 * 60_000 ? cached : null;
+    // После «Обновить» (server/core/refresh.js) ответ, полученный раньше нажатия, запрашивается заново.
+    return cached && Date.now() - cached.savedAt < 3 * 60_000 && !refreshDue(cached.savedAt) ? cached : null;
   };
   if (fresh()) return Promise.resolve(fresh().value);
   const task = async () => {
@@ -565,7 +567,7 @@ function saveAdDays(campaignId, cabinet, name, dates, daily, productsByDate) {
 function cachedCampaignStats(id, campaignId, from, to) {
   const prefix = `ad-stats:${id}:`;
   for (const [key, entry] of analyticsCache) {
-    if (!key.startsWith(prefix) || Date.now() - entry.savedAt >= 3 * 60_000) continue;
+    if (!key.startsWith(prefix) || Date.now() - entry.savedAt >= 3 * 60_000 || refreshDue(entry.savedAt)) continue;
     const [cachedFrom, cachedTo, ids = ''] = key.slice(prefix.length).split(':');
     if (cachedFrom > from || cachedTo < to || !ids.split(',').includes(String(campaignId))) continue;
     const stat = (Array.isArray(entry.value) ? entry.value : []).find(item => String(item.advertId) === String(campaignId));

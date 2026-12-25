@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 const { PORT, ROOT, WB_HOSTS, datesBetween, safeFolderName, send } = require('./server/core/base');
+const { withRefresh } = require('./server/core/refresh');
 const { loadProductCards } = require('./server/core/product-cards');
 const { localPhoto } = require('./server/core/photos');
 const { normalizeFbsStocks, normalizeFbwStocks, readBackFbsStocks, summarizeStockTotals } = require('./server/stocks/stocks');
@@ -89,7 +90,7 @@ function serveStatic(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
-    if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
+    if (url.pathname.startsWith('/api/')) await withRefresh(req, () => handleApi(req, res, url));
     else serveStatic(req, res, url);
   } catch (error) {
     console.error(`${req.method} ${url.pathname}: ${error.message}`);

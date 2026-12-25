@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
+const { refreshDue } = require('./refresh');
 
 // Корень проекта (папка с server.js): от него — data/, public/, .env.
 const ROOT = path.join(__dirname, '..', '..');
@@ -152,11 +153,18 @@ function wait(ms) {
 }
 
 // Одновременные запросы с одним ключом ждут одну общую загрузку, а не идут в WB параллельно.
+// После «Обновить» (server/core/refresh.js) кэш, сохранённый раньше нажатия, загружается заново, даже если ttl не вышел.
+// Свежие данные ждём до REFRESH_WAIT_MS; если WB отвечает дольше, отдаём прежние, а загрузка доходит в фоне и следующий
+// запрос получит новое. Ошибка загрузки — тоже прежние данные.
 const analyticsPending = new Map();
+const analyticsTried = new Map();
+const REFRESH_WAIT_MS = 25_000;
 async function cachedAnalytics(key, loader, ttl = 60_000) {
   const cached = analyticsCache.get(key);
-  if (cached && Date.now() - cached.savedAt < ttl) return cached.value;
+  const refresh = Boolean(cached) && refreshDue(cached.savedAt, analyticsTried.get(key));
+  if (cached && !refresh && Date.now() - cached.savedAt < ttl) return cached.value;
   if (!analyticsPending.has(key)) {
+    analyticsTried.set(key, Date.now());
     analyticsPending.set(
       key,
       (async () => {
@@ -171,7 +179,11 @@ async function cachedAnalytics(key, loader, ttl = 60_000) {
     );
   }
   try {
-    return await analyticsPending.get(key);
+    const pending = analyticsPending.get(key);
+    if (!refresh) return await pending;
+    const late = Symbol('late');
+    const value = await Promise.race([pending, wait(REFRESH_WAIT_MS).then(() => late)]);
+    return value === late ? cached.value : value;
   } catch (error) {
     if (cached) return cached.value;
     throw error;
