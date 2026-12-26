@@ -18,6 +18,7 @@
 'use strict';
 
 const donorParser = require('./wb-donor');
+const { createBlockedCards } = require('./blocked-cards');
 const CONTENT = 'https://content-api.wildberries.ru';
 const NAMED_DIRECTORIES = ['colors', 'kinds', 'countries', 'seasons', 'vat'];
 const TAG_COLORS = ['D1CFD7', 'FEE0E0', 'ECDAFF', 'E4EAFF', 'DEF1DD', 'FFECC7'];
@@ -41,6 +42,7 @@ module.exports = function createContentCards({
   glueRatings = null
 }) {
   const isDemo = id => id === 'demo' || !cabinets().length;
+  const blockedCards = createBlockedCards({ wbRequest, tokenFor, cachedAnalytics, isDemo });
   const cardsKey = id => `product-cards:${id}`;
   // Список карточек хранится на сервере и на диске (productCards в server.js). После изменения он поправляется
   // на месте (patch) и перечитывается из WB в фоне.
@@ -1544,6 +1546,10 @@ module.exports = function createContentCards({
     }
     if (req.method === 'GET' && url.pathname === '/api/cards/trash') {
       send(res, 200, await trashList(cabinet()));
+      return true;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/cards/blocked') {
+      send(res, 200, await blockedCards(cabinet(), url.searchParams.get('force') === '1'));
       return true;
     }
     if (req.method === 'GET' && url.pathname === '/api/cards/errors') {

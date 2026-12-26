@@ -6,6 +6,7 @@
 // Файл подключается до app.js: $, state, api, escapeHtml и прочее из app.js используются только внутри функций.
 const CARD_PROBLEMS = [
   ['', 'Все карточки'],
+  ['blocked', 'Заблокирована WB'],
   ['nophoto', 'Без фото'],
   ['fewphoto', 'Меньше 3 фото'],
   ['desc', 'Описание короче 1000 символов'],
@@ -236,6 +237,7 @@ function applyCardExtras() {
       card.price = value > 0 ? value : null;
     }
     if (x.stocks) card.stock = cardStockTotal(card);
+    if (x.blocked) card.blocked = x.blocked.get(card.nmID) || '';
   });
 }
 function loadCardExtras(key, force = false) {
@@ -250,7 +252,10 @@ function loadCardExtras(key, force = false) {
       ratingsError: '',
       pricesError: '',
       stocksError: '',
-      stocksWarning: ''
+      stocksWarning: '',
+      blocked: null,
+      blockedLoading: false,
+      blockedError: ''
     });
   }
   const done = () => {
@@ -280,6 +285,8 @@ function loadCardExtras(key, force = false) {
   if (force || (!x.prices && !x.pricesLoading)) loadCardPrices(key, force);
   // Остатки — js/cards/card-stocks.js.
   if (force || (!x.stocks && !x.stocksLoading)) loadCardStocks(key, done);
+  // Блокировки — js/cards/card-blocked.js. После ошибки сами не повторяем (у базового токена лимит — 1 запрос в час), только «Обновить».
+  if (force || (!x.blocked && !x.blockedLoading && !x.blockedError)) loadCardBlocked(key, force, done);
 }
 // Цены сервер отдаёт по частям (partial): пока список не весь, переспрашиваем каждые 3 с. Если «Цены и скидки» уже
 // загружены для этого кабинета — берём оттуда.
@@ -391,6 +398,7 @@ async function loadCardErrors(force = false) {
 }
 
 function cardProblem(card, key) {
+  if (key === 'blocked') return Boolean(card.blocked);
   if (key === 'nophoto') return !card.photos;
   if (key === 'fewphoto') return card.photos < 3;
   if (key === 'desc') return card.descriptionLength < 1000;
@@ -452,7 +460,11 @@ function renderCardFilters(cards, data) {
     }))
   );
   cardFilters.problems.setItems(
-    CARD_PROBLEMS.slice(1).map(([value, label]) => ({ value, label, count: fmtNum(cards.filter(card => cardProblem(card, value)).length) }))
+    CARD_PROBLEMS.slice(1).map(([value, label]) => ({
+      value,
+      label,
+      count: value === 'blocked' ? cardBlockedCount(cards) : fmtNum(cards.filter(card => cardProblem(card, value)).length)
+    }))
   );
   cardFilters.docs.setItems(cardDocOptions(cards, v.docs));
   const glued = cards.filter(card => card.groupSize > 1).length;
@@ -740,7 +752,7 @@ function renderCards() {
         `<td>${sizes.length ? escapeHtml(sizes.slice(0, 5).join(', ')) + (sizes.length > 5 ? ` +${sizes.length - 5}` : '') : 'без размера'}<small>${fmtNum(barcodes.length)} ${barcodes.length === 1 ? 'баркод' : barcodes.length < 5 && barcodes.length ? 'баркода' : 'баркодов'}</small></td>` +
         `<td class="${card.photos < 3 ? 'card-warn' : ''}">${fmtNum(card.photos)} фото${card.video ? ' · видео' : ''}</td>` +
         `<td>${card.tags.map(cardTagChip).join(' ') || '<span class="muted">—</span>'}</td>` +
-        `<td>${card.verdict ? verdict[card.verdict] : '<span class="muted">нет документов</span>'}${card.verdict === 'fail' && card.docErrors.length ? `<small>${escapeHtml(card.docErrors.map(cardDocError).join(', '))}</small>` : ''}${card.needKiz ? `<small>${card.kizMarked ? 'маркировка подтверждена' : '<b class="card-warn">маркировка не подтверждена</b>'}</small>` : ''}${card.noTnved ? `<small><b class="card-warn" title="${card.tnvedCodeOnly ? 'Поле «ТНВЭД» пустое, заполнен только «Код ТН ВЭД» — другая характеристика WB. На странице карточки код можно перенести в «ТНВЭД» одной кнопкой' : 'В карточке нет характеристики «ТНВЭД» — укажите код на странице карточки'}">нет ТН ВЭД</b>${card.tnvedCodeOnly ? ' · есть только «Код ТН ВЭД»' : ''}</small>` : ''}${card.dimensions?.isValid === false ? '<small class="card-warn">габариты под вопросом</small>' : ''}</td>` +
+        `<td>${cardBlockedMark(card)}${card.verdict ? verdict[card.verdict] : '<span class="muted">нет документов</span>'}${card.verdict === 'fail' && card.docErrors.length ? `<small>${escapeHtml(card.docErrors.map(cardDocError).join(', '))}</small>` : ''}${card.needKiz ? `<small>${card.kizMarked ? 'маркировка подтверждена' : '<b class="card-warn">маркировка не подтверждена</b>'}</small>` : ''}${card.noTnved ? `<small><b class="card-warn" title="${card.tnvedCodeOnly ? 'Поле «ТНВЭД» пустое, заполнен только «Код ТН ВЭД» — другая характеристика WB. На странице карточки код можно перенести в «ТНВЭД» одной кнопкой' : 'В карточке нет характеристики «ТНВЭД» — укажите код на странице карточки'}">нет ТН ВЭД</b>${card.tnvedCodeOnly ? ' · есть только «Код ТН ВЭД»' : ''}</small>` : ''}${card.dimensions?.isValid === false ? '<small class="card-warn">габариты под вопросом</small>' : ''}</td>` +
         `<td>${cardDate(card.createdAt)}</td><td>${cardDate(card.updatedAt)}</td></tr>`
       );
     })

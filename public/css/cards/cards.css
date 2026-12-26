@@ -129,6 +129,19 @@
   color: #b84949 !important;
   font-weight: 700;
 }
+/* «Заблокирована» с причиной — над итогом проверки документов */
+.card-blocked {
+  margin-bottom: 6px;
+}
+.stock-table.cards-table td .card-blocked small {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #b84949;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .card-rating,
 .card-price {
   white-space: nowrap;
