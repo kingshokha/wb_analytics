@@ -2,7 +2,7 @@
 // --- Списки, которые сервер собирает по частям (цены, остатки): ответ — снимок того, что уже есть, сайт переспрашивает.
 const { wait } = require('./base');
 const { refreshDue } = require('./refresh');
-const { productCards, productCardsLoading } = require('./product-cards');
+const { productCards, productCardsLoading, trashCards } = require('./product-cards');
 
 // --- Списки, которые сервер собирает по частям: цены, остатки FBS и FBW ---
 // У кабинета с тысячами карточек одни карточки (по 100 за запрос) грузятся минуту. Чтобы не ждать, список собирается
@@ -74,4 +74,30 @@ function cardsSoFar(id, token, warnings) {
   return { cards: () => cards || productCardsLoading.get(token) || [], loading: () => !cards, done };
 }
 
-module.exports = { cardsSoFar, forgetList, progressiveList };
+// То же вместе с карточками из корзины: список карточек WB их не отдаёт, а товар из корзины продаётся, пока есть
+// остаток, и цена у него есть — без них в остатках и ценах такие товары были «Товар …», «Без категории», без фото.
+// Ошибка корзины не мешает остальным карточкам.
+function cardsWithTrashSoFar(id, token, warnings) {
+  const cards = cardsSoFar(id, token, warnings);
+  let trash = [],
+    trashLoading = true;
+  const trashDone = trashCards(id, token)
+    .then(
+      list => {
+        trash = list;
+      },
+      error => {
+        warnings.push(`Карточки в корзине: ${error.message}`);
+      }
+    )
+    .finally(() => {
+      trashLoading = false;
+    });
+  return {
+    cards: () => [...cards.cards(), ...trash],
+    loading: () => cards.loading() || trashLoading,
+    done: Promise.all([cards.done, trashDone])
+  };
+}
+
+module.exports = { cardsSoFar, cardsWithTrashSoFar, forgetList, progressiveList };

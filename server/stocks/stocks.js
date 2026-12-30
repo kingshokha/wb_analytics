@@ -1,9 +1,9 @@
 'use strict';
 // --- Остатки FBS и FBW: списки по складам, изменение, копирование на склады, «Добавить вручную».
-const { apiError, cabinets, cachedAnalytics, tokenFor, wait, wbRequest } = require('../core/base');
-const { productCards, trashCards } = require('../core/product-cards');
+const { apiError, cabinets, cachedAnalytics, tokenFor, wait, wbRequestRetry } = require('../core/base');
+const { productCards } = require('../core/product-cards');
 const { cardPhoto } = require('../core/photos');
-const { cardsSoFar, forgetList, progressiveList } = require('../core/lists');
+const { cardsWithTrashSoFar, forgetList, progressiveList } = require('../core/lists');
 
 const STOCKS_REPORT_API = 'https://seller-analytics-api.wildberries.ru/api/analytics/v1/stocks-report';
 function stockCardIndex(cards = []) {
@@ -124,30 +124,8 @@ function demoFbsStocks() {
   };
 }
 
-// Карточки для остатков: обычный список (по мере загрузки) и карточки из корзины — товар с остатком продаётся и из
-// корзины, а список карточек WB их не отдаёт. Ошибка корзины не мешает остаткам остальных карточек.
-function stockCards(id, token, warnings) {
-  const cards = cardsSoFar(id, token, warnings);
-  let trash = [],
-    trashLoading = true;
-  const trashDone = trashCards(id, token)
-    .then(
-      list => {
-        trash = list;
-      },
-      error => {
-        warnings.push(`Карточки в корзине: ${error.message}`);
-      }
-    )
-    .finally(() => {
-      trashLoading = false;
-    });
-  return {
-    cards: () => [...cards.cards(), ...trash],
-    loading: () => cards.loading() || trashLoading,
-    done: Promise.all([cards.done, trashDone])
-  };
-}
+// Карточки для остатков: обычный список (по мере загрузки) и карточки из корзины (server/core/lists.js).
+const stockCards = cardsWithTrashSoFar;
 
 // Остатки FBS: WB отдаёт их по списку размеров (chrtId, до 1000 за запрос, POST /api/v3/stocks/{warehouseId}; лимит —
 // 300 запросов в минуту, интервал 200 мс), а размеры — из карточек. Поэтому остатки запрашиваются по каждой новой
@@ -159,7 +137,7 @@ async function fbsStocks(id, force = false) {
     const warnings = [];
     const warehousesResponse = await cachedAnalytics(
       `fbs-warehouses:${id}`,
-      () => wbRequest(token, 'https://marketplace-api.wildberries.ru/api/v3/warehouses'),
+      () => wbRequestRetry(token, 'https://marketplace-api.wildberries.ru/api/v3/warehouses'),
       2 * 60_000
     );
     const warehouses = (Array.isArray(warehousesResponse) ? warehousesResponse : []).filter(
@@ -188,7 +166,8 @@ async function fbsStocks(id, force = false) {
       chunk.forEach(chrtId => asked.add(chrtId));
       for (const item of responses) {
         try {
-          const result = await wbRequest(token, `https://marketplace-api.wildberries.ru/api/v3/stocks/${item.warehouse.id}`, {
+          // С повтором (wbRequestRetry): без него обрыв связи или 429 терял остатки целого склада по этой тысяче размеров.
+          const result = await wbRequestRetry(token, `https://marketplace-api.wildberries.ru/api/v3/stocks/${item.warehouse.id}`, {
             method: 'POST',
             body: { chrtIds: chunk.map(Number) }
           });
@@ -286,7 +265,7 @@ async function loadInventoryReport(token, report) {
   const limit = 250000;
   const items = [];
   for (let offset = 0; ; offset += limit) {
-    const response = await wbRequest(token, `${STOCKS_REPORT_API}/${report}`, {
+    const response = await wbRequestRetry(token, `${STOCKS_REPORT_API}/${report}`, {
       method: 'POST',
       body: { nmIds: [], chrtIds: [], limit, offset }
     });
@@ -362,10 +341,14 @@ async function readBackFbsStocks(token, grouped) {
       const chunk = items.slice(offset, offset + 1000);
       if (stocks.length || warnings.length) await wait(220);
       try {
-        const result = await wbRequest(token, `https://marketplace-api.wildberries.ru/api/v3/stocks/${encodeURIComponent(warehouseId)}`, {
-          method: 'POST',
-          body: { chrtIds: chunk.map(item => item.chrtId) }
-        });
+        const result = await wbRequestRetry(
+          token,
+          `https://marketplace-api.wildberries.ru/api/v3/stocks/${encodeURIComponent(warehouseId)}`,
+          {
+            method: 'POST',
+            body: { chrtIds: chunk.map(item => item.chrtId) }
+          }
+        );
         const found = new Map(
           (Array.isArray(result?.stocks) ? result.stocks : []).map(stock => [Number(stock.chrtId), Number(stock.amount || 0)])
         );
@@ -517,7 +500,8 @@ async function putFbsStocks(token, grouped) {
       let chunk = list.slice(offset, offset + 1000);
       for (let attempt = 0; chunk.length && attempt < 3; attempt++) {
         try {
-          await wbRequest(token, `https://marketplace-api.wildberries.ru/api/v3/stocks/${encodeURIComponent(warehouseId)}`, {
+          // Запрос ставит остаток (не прибавляет), поэтому на 429 и обрыв связи его безопасно повторить (wbRequestRetry).
+          await wbRequestRetry(token, `https://marketplace-api.wildberries.ru/api/v3/stocks/${encodeURIComponent(warehouseId)}`, {
             method: 'PUT',
             body: { stocks: chunk }
           });

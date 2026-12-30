@@ -12,7 +12,7 @@ const {
   safeFolderName,
   tokenFor,
   wait,
-  wbRequest
+  wbRequestRetry
 } = require('./base');
 const { refreshDue } = require('./refresh');
 
@@ -210,17 +210,10 @@ async function loadProductCards(token) {
 // изменённые за это время заменяют или дополняют загруженные.
 const CATCH_UP_MARGIN = 5 * 60_000,
   CATCH_UP_MAX_PAGES = 100;
-// Страница списка WB (карточки или корзина): на 429 — повтор после паузы, которую назвал WB.
-async function contentPage(token, path, body) {
-  for (let retry = 0; ; retry++) {
-    try {
-      return await wbRequest(token, `https://content-api.wildberries.ru${path}`, { method: 'POST', body });
-    } catch (error) {
-      if (error.status !== 429 || retry >= 3) throw error;
-      await wait(Math.max(1000, (error.retryAfter || 0) * 1000));
-    }
-  }
-}
+// Страница списка WB (карточки или корзина) — с повтором на 429, обрыв связи и 5xx (wbRequestRetry): у кабинета
+// с 22 000 карточек это 220+ страниц, и 26.12.2026 один обрыв раз за разом обрывал всю загрузку, она начиналась заново,
+// и новые карточки не попадали в список часами (в «Ценах» — «Товар …», «Без категории»). Метод только читает список.
+const contentPage = (token, path, body) => wbRequestRetry(token, `https://content-api.wildberries.ru${path}`, { method: 'POST', body });
 const cardsListPage = (token, cursor) =>
   contentPage(token, '/content/v2/get/cards/list', { settings: { sort: { ascending: false }, cursor, filter: { withPhoto: -1 } } });
 

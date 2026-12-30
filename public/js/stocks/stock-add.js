@@ -41,7 +41,9 @@ async function openStockAdd() {
   stockAdd.sending = false;
   openModal('<div class="stock-add" id="stockAdd"></div>', true);
   renderStockAdd();
-  if (!stockAdd.products && !stockAdd.loading) {
+  // Список товаров перечитывается при каждом открытии окна: карточки, созданные после прошлого открытия, иначе
+  // не находились до перезагрузки страницы. Пока он грузится, поиск идёт по прежнему.
+  if (!stockAdd.loading) {
     stockAdd.loading = true;
     stockAdd.error = '';
     renderStockAdd();
@@ -58,7 +60,17 @@ async function openStockAdd() {
       stockAdd.error = e.message;
     } finally {
       stockAdd.loading = false;
+      // Окно перерисовывается целиком: то, что уже набрано в поиске, и курсор в нём сохраняются.
+      const input = $('#stockAddSearch'),
+        typing = input && document.activeElement === input,
+        position = input?.selectionStart;
+      if (input) stockAdd.search = input.value;
       if ($('#stockAdd')) renderStockAdd();
+      const next = $('#stockAddSearch');
+      if (typing && next) {
+        next.focus();
+        next.setSelectionRange(position, position);
+      }
     }
   }
 }

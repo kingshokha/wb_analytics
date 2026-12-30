@@ -40,6 +40,8 @@ base.wbRequest = async (token, url, options = {}) => {
   }
   throw new Error(`Неожиданный запрос ${url}`);
 };
+// Остатки и корзина ходят в WB через запрос с повтором — подменяется тем же.
+base.wbRequestRetry = (...args) => base.wbRequest(...args);
 const { zeroTrashStocks } = require('../server/stocks/zero-stocks');
 
 test('обнуляет только положительные остатки выбранных карточек корзины на всех складах продавца', async () => {

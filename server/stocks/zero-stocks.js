@@ -6,7 +6,7 @@
 // 300 запросов в минуту на все методы остатков, интервал 200 мс, ответ 4XX считается за 10 запросов).
 // Метод «Удалить остатки товаров» (DELETE) не используется: он необратим и ограничен 10 запросами в минуту, а нулевой
 // остаток можно снова задать в «Остатках FBS». Остатки на складах WB (FBW) через API не обнулить.
-const { analyticsCache, apiError, cabinets, cachedAnalytics, tokenFor, wait, wbRequest } = require('../core/base');
+const { analyticsCache, apiError, cabinets, cachedAnalytics, tokenFor, wait, wbRequestRetry } = require('../core/base');
 const { trashCards } = require('../core/product-cards');
 const { forgetList } = require('../core/lists');
 const { failedSummary, putFbsStocks, readBackFbsStocks } = require('./stocks');
@@ -25,7 +25,7 @@ async function readWarehouseStocks(token, warehouseId, chrtIds) {
   const found = [];
   for (let offset = 0; offset < chrtIds.length; offset += 1000) {
     if (offset) await wait(220);
-    const result = await wbRequest(token, `${MARKETPLACE_API}/stocks/${encodeURIComponent(warehouseId)}`, {
+    const result = await wbRequestRetry(token, `${MARKETPLACE_API}/stocks/${encodeURIComponent(warehouseId)}`, {
       method: 'POST',
       body: { chrtIds: chrtIds.slice(offset, offset + 1000) }
     });
@@ -63,7 +63,7 @@ async function zeroTrashStocks(body) {
   if (!byChrt.size) throw apiError(404, 'Выбранных карточек нет в корзине WB — обновите вкладку');
   const warehousesResponse = await cachedAnalytics(
     `fbs-warehouses:${id}`,
-    () => wbRequest(token, `${MARKETPLACE_API}/warehouses`),
+    () => wbRequestRetry(token, `${MARKETPLACE_API}/warehouses`),
     2 * 60_000
   );
   const warehouses = (Array.isArray(warehousesResponse) ? warehousesResponse : []).filter(item => !item.isDeleting);

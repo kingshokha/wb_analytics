@@ -143,6 +143,31 @@ async function wbRequest(token, url, options = {}) {
   }
 }
 
+// wbRequest с повтором — только для запросов, которые безопасно повторить (чтение, установка значения, а не прибавка):
+// на 429 — после паузы из X-Ratelimit-Retry (до 5 раз), на обрыв связи («fetch failed», «terminated» — у fetch нет
+// кода ответа), 25 секунд без ответа (504) и ответы 5xx — с нарастающей паузой. 26.12.2026 связь с WB рвалась раз в
+// минуту: без повтора обрывалась загрузка карточек, а остатки FBS терялись по целому складу.
+const RETRY_NETWORK_PAUSES = [2000, 5000, 10_000, 20_000],
+  RETRY_LIMITED = 5;
+async function wbRequestRetry(token, url, options = {}) {
+  for (let limited = 0, network = 0; ;) {
+    try {
+      return await wbRequest(token, url, options);
+    } catch (error) {
+      if (error.status === 429 && limited < RETRY_LIMITED) {
+        limited++;
+        await wait(Math.max(1000, (error.retryAfter || 0) * 1000));
+        continue;
+      }
+      if ((!error.status || error.status >= 500) && network < RETRY_NETWORK_PAUSES.length) {
+        await wait(RETRY_NETWORK_PAUSES[network++]);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 // Все даты по умолчанию считаются по Москве (UTC+3), как в кабинете WB.
 function dateDaysAgo(days) {
   return moscowDate(-days);
@@ -252,5 +277,6 @@ module.exports = {
   send,
   tokenFor,
   wait,
-  wbRequest
+  wbRequest,
+  wbRequestRetry
 };

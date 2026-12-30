@@ -2,7 +2,7 @@
 // --- Цены и скидки: список цен товаров, изменение цены и скидки, остатки у цен.
 const { apiError, cabinets, tokenFor, wait, wbRequest } = require('../core/base');
 const { cardPhoto } = require('../core/photos');
-const { cardsSoFar, forgetList, progressiveList } = require('../core/lists');
+const { cardsWithTrashSoFar, forgetList, progressiveList } = require('../core/lists');
 const { inventoryReport, summarizeStockTotals } = require('../stocks/stocks');
 
 async function priceStocks(id) {
@@ -37,8 +37,11 @@ async function priceStocks(id) {
   return { demo: false, updatedAt: new Date().toISOString(), byNmId: summarizeStockTotals(wb || [], seller || []), warnings };
 }
 
+// cards — карточки кабинета и за ними карточки из корзины (cardsWithTrashSoFar): у карточки из корзины нет названия
+// (метод корзины его не отдаёт) — вместо него предмет. Если карточка есть в обоих списках, берётся обычная.
 function normalizePrices(goods = [], cards = []) {
-  const byNmId = new Map(cards.map(card => [String(card.nmID), card]));
+  const byNmId = new Map();
+  for (const card of cards) if (!byNmId.has(String(card.nmID))) byNmId.set(String(card.nmID), card);
   const rows = goods.map(good => {
     const card = byNmId.get(String(good.nmID)) || {};
     const sizes = Array.isArray(good.sizes) ? good.sizes : [];
@@ -46,7 +49,8 @@ function normalizePrices(goods = [], cards = []) {
     return {
       nmId: Number(good.nmID),
       vendorCode: good.vendorCode || card.vendorCode || '',
-      name: card.title || `Товар ${good.nmID}`,
+      name: card.title || (card.trashedAt && card.subjectName) || `Товар ${good.nmID}`,
+      trashed: Boolean(card.trashedAt),
       photo: cardPhoto(card),
       category: card.subjectName || 'Без категории',
       brand: card.brand || 'Без бренда',
@@ -133,7 +137,7 @@ async function prices(id, force = false) {
   const token = tokenFor(id);
   return progressiveList(`prices:${id}`, 30_000, force, async publish => {
     const warnings = [],
-      cards = cardsSoFar(id, token, warnings);
+      cards = cardsWithTrashSoFar(id, token, warnings);
     let goods = [];
     const snapshot = () => ({
       demo: false,
