@@ -129,18 +129,18 @@
   color: #b84949 !important;
   font-weight: 700;
 }
-/* «Заблокирована» с причиной — над итогом проверки документов */
-.card-blocked {
-  margin-bottom: 6px;
+/* Все карточки — одной высоты: у ячейки height работает как минимальная высота, 88 px — название в две строки и две
+   строки подписи. «Проверка» (card-verdict.js) — плашка и не больше двух строк по одной, остальное — в подсказке. */
+.cards-table tbody tr:not(.card-glue-head) td {
+  height: 88px;
 }
-.stock-table.cards-table td .card-blocked small {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+.stock-table.cards-table td .card-verdict small {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stock-table.cards-table td .card-verdict .card-blocked-reason {
   color: #b84949;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .card-rating,
 .card-price {

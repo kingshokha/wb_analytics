@@ -721,11 +721,6 @@ function renderCards() {
   glueAll.disabled = !free;
   glueAll.title = free ? `Карточек без склейки по фильтрам: ${fmtNum(free)} — склеить по предметам` : 'Карточек без склейки нет';
   renderCardSelectBar(rows, selecting);
-  const verdict = {
-    ok: '<span class="status status-complete">пройдена</span>',
-    fail: '<span class="status status-cancel">не пройдена</span>',
-    pending: '<span class="status status-confirm">на проверке</span>'
-  };
   // В режиме «Со склейкой» над каждой группой — строка группы (и в начале страницы, если группа продолжается с прошлой).
   const pageRows = rows.slice((v.page - 1) * v.pageSize, v.page * v.pageSize),
     glued = cardGluedOnly(),
@@ -752,8 +747,7 @@ function renderCards() {
         `<td>${sizes.length ? escapeHtml(sizes.slice(0, 5).join(', ')) + (sizes.length > 5 ? ` +${sizes.length - 5}` : '') : 'без размера'}<small>${fmtNum(barcodes.length)} ${barcodes.length === 1 ? 'баркод' : barcodes.length < 5 && barcodes.length ? 'баркода' : 'баркодов'}</small></td>` +
         `<td class="${card.photos < 3 ? 'card-warn' : ''}">${fmtNum(card.photos)} фото${card.video ? ' · видео' : ''}</td>` +
         `<td>${card.tags.map(cardTagChip).join(' ') || '<span class="muted">—</span>'}</td>` +
-        `<td>${cardBlockedMark(card)}${card.verdict ? verdict[card.verdict] : '<span class="muted">нет документов</span>'}${card.verdict === 'fail' && card.docErrors.length ? `<small>${escapeHtml(card.docErrors.map(cardDocError).join(', '))}</small>` : ''}${card.needKiz ? `<small>${card.kizMarked ? 'маркировка подтверждена' : '<b class="card-warn">маркировка не подтверждена</b>'}</small>` : ''}${card.noTnved ? `<small><b class="card-warn" title="${card.tnvedCodeOnly ? 'Поле «ТНВЭД» пустое, заполнен только «Код ТН ВЭД» — другая характеристика WB. На странице карточки код можно перенести в «ТНВЭД» одной кнопкой' : 'В карточке нет характеристики «ТНВЭД» — укажите код на странице карточки'}">нет ТН ВЭД</b>${card.tnvedCodeOnly ? ' · есть только «Код ТН ВЭД»' : ''}</small>` : ''}${card.dimensions?.isValid === false ? '<small class="card-warn">габариты под вопросом</small>' : ''}</td>` +
-        `<td>${cardDate(card.createdAt)}</td><td>${cardDate(card.updatedAt)}</td></tr>`
+        `${cardVerdictCell(card)}<td>${cardDate(card.createdAt)}</td><td>${cardDate(card.updatedAt)}</td></tr>`
       );
     })
     .join('');

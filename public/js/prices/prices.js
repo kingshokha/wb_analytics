@@ -1,4 +1,4 @@
-// --- «Цены и скидки»: таблица цен, «Задать цену и скидку», остатки у цен ---
+// --- «Цены и скидки»: таблица цен, «Заблокировать цену», остатки у цен ---
 
 async function loadPrices(force = false) {
   if (!force && state.pricesKey === state.cabinet && state.prices && !state.prices.partial) {
@@ -174,70 +174,8 @@ function renderPriceActions() {
   $('#priceSelectedCount').textContent = `Выбрано: ${fmtNum(count)}`;
 }
 const selectedPriceRows = () => (state.prices?.rows || []).filter(row => state.priceSelected.has(String(row.nmId)));
+// Сколько товаров показывать в списках окон «Задать цену и скидку» (price-bulk.js) и «Заблокировать цену».
 const BULK_PRICE_SHOWN = 200;
-// Итог массового изменения: цена со скидкой после ввода и по каждому товару «сейчас → станет».
-function renderBulkPricePreview() {
-  const price = Number($('#newPriceInput').value),
-    discount = Number($('#newDiscountInput').value),
-    box = $('#bulkPricePreview'),
-    button = $('#confirmSetPrices');
-  const valid = Number.isFinite(price) && price > 0 && Number.isInteger(discount) && discount >= 0 && discount <= 99;
-  button.disabled = !valid;
-  if (!valid) {
-    box.innerHTML = $('#newPriceInput').value
-      ? '<p class="price-down">Цена — больше 0, скидка — целое число от 0 до 99%</p>'
-      : '<p class="price-product-note">Введите цену — здесь появится окончательная цена со скидкой.</p>';
-    return;
-  }
-  const discounted = Math.round((price * (100 - discount)) / 100),
-    rows = selectedPriceRows();
-  const drops = rows.filter(row => row.discountedPrice && (row.discountedPrice - discounted) / row.discountedPrice >= 0.3).length;
-  const list = rows
-    .slice(0, BULK_PRICE_SHOWN)
-    .map(
-      row =>
-        `<div><span>${escapeHtml(row.name)}<small>${escapeHtml(row.vendorCode || '—')} · ${escapeHtml(row.nmId)}</small></span>` +
-        `<span>${fmtRub(row.discountedPrice)} → <strong>${fmtRub(discounted)}</strong> ${priceChange(discounted, row.discountedPrice)}</span></div>`
-    )
-    .join('');
-  const more =
-    rows.length > BULK_PRICE_SHOWN ? `<p class="price-product-note">И ещё ${fmtNum(rows.length - BULK_PRICE_SHOWN)} товаров.</p>` : '';
-  box.innerHTML =
-    `<p class="bulk-price-total">Окончательная цена со скидкой: <strong>${fmtRub(discounted)}</strong></p>` +
-    (drops
-      ? `<p class="price-down">У ${fmtNum(drops)} товаров цена со скидкой падает на 30% и больше — проверьте, нет ли опечатки.</p>`
-      : '') +
-    `<div class="bulk-price-list">${list}${more}</div>`;
-}
-function openSetPrices() {
-  if (state.demo) return toast('В демо-режиме изменение цен отключено');
-  openModal(
-    `<p class="eyebrow">Массовое изменение</p><h2>Задать цену и скидку</h2><p>Новые значения будут применены к товарам: ${state.priceSelected.size}. Для поразмерных карточек цена изменится у каждого размера.</p><label class="stock-modal-label">Цена, ₽<input id="newPriceInput" type="number" min="1" step="1"></label><label class="stock-modal-label">Скидка продавца, %<input id="newDiscountInput" type="number" min="0" max="99" step="1" value="0"></label><div id="bulkPricePreview"></div><button class="primary" id="confirmSetPrices">Отправить в WB</button>`
-  );
-  $('#newPriceInput').oninput = $('#newDiscountInput').oninput = renderBulkPricePreview;
-  renderBulkPricePreview();
-  $('#confirmSetPrices').onclick = async () => {
-    const price = Number($('#newPriceInput').value),
-      discount = Number($('#newDiscountInput').value);
-    if (!Number.isFinite(price) || price <= 0 || !Number.isInteger(discount) || discount < 0 || discount > 99)
-      return toast('Проверьте цену и скидку от 0 до 99%');
-    const items = selectedPriceRows().map(row => ({
-      nmId: row.nmId,
-      price,
-      discount,
-      editableSizePrice: row.editableSizePrice,
-      sizeItems: row.sizeItems
-    }));
-    try {
-      await api('/api/prices/update', { method: 'POST', body: JSON.stringify({ cabinet: state.cabinet, items, confirm: true }) });
-      closeModal();
-      toast('Загрузка цен создана в WB');
-      await loadPrices(true);
-    } catch (e) {
-      toast(e.message);
-    }
-  };
-}
 
 // --- «Заблокировать цену»: минимальная цена для автоакций и срок блокировки → файл Excel по шаблону WB ---
 // Сайт ничего не меняет в WB: файл (POST /api/prices/min-price-file, server/prices/min-price-file.js) загружается

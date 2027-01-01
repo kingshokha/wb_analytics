@@ -158,6 +158,10 @@
   font-size: 13px;
 }
 /* «Задать цену и скидку» и «Заблокировать цену» для нескольких товаров: итог и список товаров */
+#confirmSetPrices:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .bulk-price-total {
   margin: 14px 0 6px;
   font-size: 14px;
@@ -193,6 +197,7 @@
 }
 .bulk-price-list > div > span:last-child {
   flex: none;
+  text-align: right;
   white-space: nowrap;
 }
 .bulk-price-list > p {

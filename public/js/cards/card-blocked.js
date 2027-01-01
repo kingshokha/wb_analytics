@@ -1,4 +1,5 @@
-// Пометка «Заблокирована» с причиной в «Карточках» (столбец «Проверка») и пункт «Заблокирована WB» в фильтре «Что проверить».
+// Заблокированные карточки в «Карточках»: загрузка причин и пункт «Заблокирована WB» в фильтре «Что проверить».
+// Сама пометка с причиной — в ячейке «Проверка», js/cards/card-verdict.js.
 // Данные — /api/cards/blocked (сервер: server/cards/blocked-cards.js, отчёт WB «Заблокированные карточки»).
 // Подключается после js/cards/cards.js.
 function loadCardBlocked(key, force, done) {
@@ -28,8 +29,3 @@ function cardBlockedCount(cards) {
   if (!x.blocked) return x.blockedError ? '—' : '…';
   return fmtNum(cards.filter(card => card.blocked).length);
 }
-// Причины у WB бывают на несколько предложений: в ячейке — три строки (cards.css), целиком — в подсказке.
-const cardBlockedMark = card =>
-  card.blocked
-    ? `<div class="card-blocked" title="${escapeHtml(card.blocked)}"><span class="status status-cancel">Заблокирована</span><small>${escapeHtml(card.blocked)}</small></div>`
-    : '';
